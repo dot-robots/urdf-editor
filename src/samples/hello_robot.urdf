@@ -1,0 +1,85 @@
+<?xml version="1.0"?>
+<!--
+  Hello, robot!
+
+  A URDF describes a robot as LINKS (rigid parts) connected by JOINTS
+  (how one part moves relative to another).
+
+  Try it: change a colour, a size or a joint axis below and watch the
+  robot update. Hover over the robot to see what each part is.
+-->
+<robot name="hello_robot">
+
+  <material name="dot_red">
+    <color rgba="0.78 0.216 0.216 1"/>
+  </material>
+  <material name="black">
+    <color rgba="0.05 0.05 0.05 1"/>
+  </material>
+  <material name="white">
+    <color rgba="0.96 0.96 0.96 1"/>
+  </material>
+
+  <!-- A link is a rigid body. This one is a flat black base. -->
+  <link name="base">
+    <visual>
+      <origin xyz="0 0 0.02"/>
+      <geometry>
+        <cylinder radius="0.15" length="0.04"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+  </link>
+
+  <!-- A joint connects a parent link to a child link and says how it moves. -->
+  <joint name="spin" type="revolute">
+    <parent link="base"/>
+    <child link="neck"/>
+    <origin xyz="0 0 0.04"/>   <!-- where the joint sits on the parent -->
+    <axis xyz="0 0 1"/>         <!-- the line it turns around (z = up) -->
+    <limit lower="-1.57" upper="1.57" effort="1" velocity="1"/>  <!-- radians -->
+  </joint>
+
+  <link name="neck">
+    <visual>
+      <origin xyz="0 0 0.1"/>
+      <geometry>
+        <cylinder radius="0.025" length="0.2"/>
+      </geometry>
+      <material name="white"/>
+    </visual>
+  </link>
+
+  <joint name="nod" type="revolute">
+    <parent link="neck"/>
+    <child link="head"/>
+    <origin xyz="0 0 0.25"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.6" upper="0.6" effort="1" velocity="1"/>
+  </joint>
+
+  <!-- Every robot needs a dot. -->
+  <link name="head">
+    <visual>
+      <geometry>
+        <sphere radius="0.06"/>
+      </geometry>
+      <material name="dot_red"/>
+    </visual>
+    <visual>
+      <origin xyz="0.052 0.022 0.012" rpy="0 1.5708 0"/>
+      <geometry>
+        <cylinder radius="0.009" length="0.02"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.052 -0.022 0.012" rpy="0 1.5708 0"/>
+      <geometry>
+        <cylinder radius="0.009" length="0.02"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+  </link>
+
+</robot>

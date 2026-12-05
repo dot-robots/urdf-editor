@@ -1,0 +1,108 @@
+import { rid } from './base.js';
+import { LaserScanDisplay, PointCloudDisplay, MapDisplay, RangeDisplay, ImuDisplay } from './sensors.js';
+import { PoseDisplay, PathDisplay, AxesDisplay, TrailDisplay, MarkerDisplay } from './shapes.js';
+import { ImageDisplay, ValueDisplay } from './overlays.js';
+
+export const DISPLAY_TYPES = [
+  LaserScanDisplay,
+  PointCloudDisplay,
+  MapDisplay,
+  ImageDisplay,
+  TrailDisplay,
+  PoseDisplay,
+  PathDisplay,
+  MarkerDisplay,
+  RangeDisplay,
+  ImuDisplay,
+  AxesDisplay,
+  ValueDisplay,
+];
+const BY_TYPE = new Map(DISPLAY_TYPES.map((t) => [t.type, t]));
+
+/**
+ * All sensor displays. Events: 'list' (added/removed/renamed), 'save' (config should be persisted).
+ * ctx: { world, hub, frames, overlay, pixelRatio(), background() }
+ */
+export class DisplayManager extends EventTarget {
+  constructor(ctx) {
+    super();
+    this.ctx = ctx;
+    this.items = [];
+  }
+
+  emit(type) {
+    this.dispatchEvent(new Event(type));
+  }
+
+  typeOf(d) {
+    return d.constructor;
+  }
+
+  add(type, cfg = {}, { save = true } = {}) {
+    const T = BY_TYPE.get(type);
+    if (!T) return null;
+    const d = new T({ ...cfg, type, id: cfg.id || rid() }, this.ctx);
+    this.items.push(d);
+    this.emit('list');
+    if (save) this.emit('save');
+    return d;
+  }
+
+  load(list = []) {
+    for (const d of this.items) d.dispose();
+    this.items = [];
+    for (const cfg of list) {
+      try {
+        this.add(cfg.type, cfg, { save: false });
+      } catch (err) {
+        console.warn('Skipping display', cfg, err);
+      }
+    }
+    this.emit('list');
+  }
+
+  remove(d) {
+    d.dispose();
+    this.items = this.items.filter((x) => x !== d);
+    this.emit('list');
+    this.emit('save');
+  }
+
+  update(d, patch) {
+    d.setConfig(patch);
+    if ('name' in patch || 'visible' in patch || 'topic' in patch || 'frame' in patch) this.emit('list');
+    this.emit('save');
+  }
+
+  move(d, delta) {
+    const i = this.items.indexOf(d);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= this.items.length) return;
+    this.items.splice(i, 1);
+    this.items.splice(j, 0, d);
+    // Overlay cards follow list order.
+    for (const x of this.items) if (x.card) this.ctx.overlay.append(x.card);
+    this.emit('list');
+    this.emit('save');
+  }
+
+  tick(now) {
+    for (const d of this.items) {
+      if (!d.cfg.visible) continue;
+      try {
+        d.tick(now);
+      } catch (err) {
+        d.error = err.message || String(err);
+      }
+    }
+  }
+
+  /** Re-apply settings that depend on the device pixel ratio or theme. */
+  refresh() {
+    for (const d of this.items) d.applyConfig({});
+  }
+
+  serialize() {
+    return this.items.map((d) => d.serialize());
+  }
+}

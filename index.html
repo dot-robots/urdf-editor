@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dot Robots · URDF Viewer</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      // Apply the saved theme before first paint (no white flash in dark mode).
+      try {
+        const t = JSON.parse(localStorage.getItem('dot-viewer:settings') || '{}').theme;
+        const dark = t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img src="/logo.png" alt="dot robots" class="brand-logo" />
+        <span class="brand-divider"></span>
+        <span class="brand-sub">robot viewer</span>
+      </div>
+      <button class="robot-chip" id="robotChip" title="The robot being edited · click to see all robots">
+        <span class="robot-chip-dot"></span><span id="robotName">no robot</span>
+      </button>
+      <div class="spacer"></div>
+
+      <div class="menu mqtt-menu" id="mqttMenu">
+        <button class="btn mqtt-btn" id="mqttBtn" aria-haspopup="true" title="MQTT connection">
+          <span class="state-dot" id="mqttDot"></span><span id="mqttLabel">MQTT</span><span class="caret"></span>
+        </button>
+        <div class="menu-pop mqtt-pop" id="mqttPop">
+          <h4>MQTT broker</h4>
+          <label class="field">
+            <span>WebSocket URL</span>
+            <input type="text" id="mqttUrl" spellcheck="false" autocomplete="off" />
+          </label>
+          <p class="field-help" id="mqttUrlHelp"></p>
+          <div class="field-row">
+            <label class="field"><span>Username</span><input type="text" id="mqttUser" autocomplete="username" /></label>
+            <label class="field"><span>Password</span><input type="password" id="mqttPass" autocomplete="current-password" /></label>
+          </div>
+          <label class="check">
+            <input type="checkbox" id="mqttAuto" />
+            <span class="checkbox"></span>
+            <span>Connect when the viewer opens</span>
+          </label>
+          <div class="mqtt-actions">
+            <span class="mqtt-status" id="mqttStatus"></span>
+            <div class="spacer"></div>
+            <button class="btn btn-primary small" id="mqttConnect">Connect</button>
+          </div>
+          <div class="mqtt-topics">
+            <div class="mqtt-topics-head">
+              <strong>Topics</strong>
+              <div class="spacer"></div>
+              <button class="btn small" id="mqttScan" title="Listen to every topic for a moment to list them">Scan</button>
+            </div>
+            <div class="mqtt-topic-list" id="mqttTopics"><small>Connect, then scan to list the topics on the broker.</small></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="menu">
+        <button class="btn" id="addBtn" aria-haspopup="true">Add robot <span class="caret"></span></button>
+        <div class="menu-pop" id="addMenu" role="menu">
+          <button role="menuitem" data-action="add-path" id="addPathItem">
+            <strong>URDF path on the robot…</strong><small id="addPathSmall">opens every time the viewer opens</small>
+          </button>
+          <button role="menuitem" data-action="open-files">
+            <strong>URDF + mesh files…</strong><small>from this computer</small>
+          </button>
+          <button role="menuitem" data-action="open-folder">
+            <strong>Robot package folder…</strong><small>resolves package:// meshes automatically</small>
+          </button>
+          <button role="menuitem" data-action="add-meshes">
+            <strong>Add mesh files…</strong><small>for the robot in the editor</small>
+          </button>
+          <div class="menu-sep">Samples</div>
+          <div id="samplesMenu"></div>
+          <div class="menu-note">or drop files / folders anywhere</div>
+        </div>
+      </div>
+      <button class="icon-btn theme-btn" id="themeBtn" title="Dark mode (D)" aria-label="Toggle dark mode">
+        <svg class="icon-moon" viewBox="0 0 16 16" width="17" height="17"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <svg class="icon-sun" viewBox="0 0 16 16" width="17" height="17"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3 3l1.1 1.1M11.9 11.9 13 13M3 13l1.1-1.1M11.9 4.1 13 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <button class="btn btn-primary" id="downloadBtn" title="Download the URDF in the editor">Download</button>
+    </header>
+
+    <main class="layout" id="layout">
+      <section class="editor-pane" id="editorPane">
+        <div class="pane-head">
+          <select class="robot-select" id="editorRobot" title="Which robot's URDF to edit"></select>
+          <button class="status" id="status" title="Show problems"></button>
+          <div class="spacer"></div>
+          <span class="badge" id="roBadge" hidden title="Generated from xacro: edit the .xacro source instead">read-only</span>
+          <button class="btn small btn-primary" id="saveBtn" hidden title="Write the URDF back to its file (Ctrl+S)">Save</button>
+          <button class="icon-btn" id="collapseEditor" title="Hide editor">
+            <svg viewBox="0 0 16 16" width="16" height="16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <div class="editor-banner" id="editorBanner" hidden></div>
+        <div class="editor-host" id="editorHost"></div>
+        <div class="editor-foot" id="editorFoot"></div>
+      </section>
+      <div class="splitter" id="splitter" title="Drag to resize"></div>
+
+      <section class="viewport" id="viewport">
+        <button class="icon-btn floating expand-editor" id="expandEditor" title="Show editor">
+          <svg viewBox="0 0 16 16" width="16" height="16"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Editor</span>
+        </button>
+        <div class="hud-top-right">
+          <button class="icon-btn floating" id="fitBtn" title="Fit robots in view (F)">
+            <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Fit</span>
+          </button>
+        </div>
+        <div class="overlays" id="overlays"></div>
+        <div class="hud-hint" id="hudHint"></div>
+        <div class="empty-scene" id="emptyScene" hidden>
+          <div class="drop-dot"></div>
+          <strong>No robots yet</strong>
+          <span>Add a robot from a URDF path, files, or a sample.</span>
+          <button class="btn btn-primary" data-action="add-robot">Add robot</button>
+        </div>
+        <div class="drop-overlay" id="dropOverlay">
+          <div class="drop-card">
+            <div class="drop-dot"></div>
+            <strong>Drop to open</strong>
+            <span>a .urdf file, its meshes, or a whole robot package folder</span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side-panel" id="sidePanel">
+        <nav class="tabs" id="tabs" role="tablist">
+          <button role="tab" data-tab="robots">Robots <span class="tab-count" id="robotCount"></span></button>
+          <button role="tab" data-tab="joints">Joints</button>
+          <button role="tab" data-tab="displays">Displays <span class="tab-count" id="displayCount"></span></button>
+          <button role="tab" data-tab="view">View</button>
+        </nav>
+
+        <!-- Robots -->
+        <section class="tab-page" data-page="robots">
+          <div class="robot-list" id="robotList"></div>
+          <button class="btn add-row" data-action="add-robot">
+            <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            Add robot
+          </button>
+          <p class="panel-note" id="serverNote"></p>
+        </section>
+
+        <!-- Joints -->
+        <section class="tab-page joints-card" data-page="joints">
+          <div class="card-head">
+            <h3 id="jointsRobot">Joints</h3>
+            <span class="count" id="jointCount"></span>
+          </div>
+          <div class="live-banner" id="liveBanner" hidden></div>
+          <div class="segmented" id="modeSeg" role="tablist" aria-label="Joint control mode">
+            <button data-mode="manual" role="tab">Manual control</button>
+            <button data-mode="inspect" role="tab">Inspect only</button>
+          </div>
+          <label class="check">
+            <input type="checkbox" id="respectLimits" />
+            <span class="checkbox"></span>
+            <span>Respect joint limits</span>
+          </label>
+          <div class="joint-tools">
+            <div class="segmented small" id="unitSeg" aria-label="Angle units">
+              <button data-unit="deg">deg</button>
+              <button data-unit="rad">rad</button>
+            </div>
+            <div class="spacer"></div>
+            <button class="btn small" id="zeroBtn" title="Move every joint to 0 (or its nearest limit)">Zero</button>
+            <button class="btn small" id="randomBtn" title="Random pose within the slider ranges">Random</button>
+          </div>
+          <input type="search" id="jointFilter" class="filter" placeholder="Filter joints…" />
+          <div class="joint-list" id="jointList"></div>
+        </section>
+
+        <!-- Displays -->
+        <section class="tab-page" data-page="displays">
+          <div class="display-list" id="displayList"></div>
+          <div class="menu add-display-menu">
+            <button class="btn add-row" id="addDisplayBtn" aria-haspopup="true">
+              <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              Add display
+            </button>
+            <div class="menu-pop up" id="addDisplayMenu" role="menu"></div>
+          </div>
+          <p class="panel-note">Displays draw sensor data from MQTT topics. Tip: hover a robot part and press <kbd>T</kbd> to add a trail for it.</p>
+          <label class="field fixed-frames">
+            <span>Fixed frame names</span>
+            <input type="text" id="fixedFrames" spellcheck="false" autocomplete="off" placeholder="world, map, odom" />
+          </label>
+          <p class="field-help">Frame ids in messages that mean "the world", comma-separated. Robot links are <code>robot/link</code>, or just the link name, whatever it is called.</p>
+        </section>
+
+        <!-- View -->
+        <section class="tab-page" data-page="view">
+          <div class="toggle-grid">
+            <label class="toggle"><input type="checkbox" id="showLinks" /><span class="switch"></span><span class="toggle-text">Links<small>visual meshes</small></span></label>
+            <label class="toggle"><input type="checkbox" id="showJoints" /><span class="switch"></span><span class="toggle-text">Joints<small>origins &amp; axes</small></span></label>
+            <label class="toggle"><input type="checkbox" id="showFrames" /><span class="switch"></span><span class="toggle-text">Frames<small>link TF axes</small></span></label>
+            <label class="toggle"><input type="checkbox" id="showLimits" /><span class="switch"></span><span class="toggle-text">Limits<small>position &amp; range</small></span></label>
+            <label class="toggle"><input type="checkbox" id="showCollision" /><span class="switch"></span><span class="toggle-text">Collision<small>collision shapes</small></span></label>
+            <label class="toggle"><input type="checkbox" id="showNames" /><span class="switch"></span><span class="toggle-text">Names<small>3D labels</small></span></label>
+            <label class="toggle"><input type="checkbox" id="showGrid" /><span class="switch"></span><span class="toggle-text">Grid<small>ground plane</small></span></label>
+            <label class="toggle"><input type="checkbox" id="darkToggle" /><span class="switch"></span><span class="toggle-text">Dark mode<small>shortcut: D</small></span></label>
+          </div>
+          <div class="range-field">
+            <div class="range-head"><span>Mesh opacity</span><output id="opacityOut"></output></div>
+            <input type="range" id="opacity" min="0" max="1" step="0.01" class="dot-range" />
+          </div>
+          <div class="range-field">
+            <div class="range-head"><span>Marker size</span><output id="markerOut"></output></div>
+            <input type="range" id="markerScale" min="-2" max="2" step="0.05" class="dot-range" />
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <div class="tooltip" id="tooltip" role="tooltip"></div>
+    <div class="toasts" id="toasts"></div>
+    <datalist id="topicList"></datalist>
+    <datalist id="frameList"></datalist>
+
+    <dialog class="picker" id="pickDialog">
+      <form method="dialog">
+        <h3>Which URDF?</h3>
+        <p>This folder contains several robot descriptions.</p>
+        <div class="picker-list" id="pickList"></div>
+        <div class="picker-actions"><button class="btn" value="cancel">Cancel</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="picker add-dialog" id="addDialog">
+      <form method="dialog" id="addForm">
+        <h3>Add a robot</h3>
+        <div id="addServer">
+          <label class="field">
+            <span>Path to the URDF on <b id="hostName">the robot</b></span>
+            <input type="text" id="addPath" placeholder="/home/dot/ros2_ws/src/my_robot/urdf/my_robot.urdf" spellcheck="false" autocomplete="off" />
+          </label>
+          <p class="field-help">The robot is saved in the viewer's config, so it opens every time anyone opens the viewer. <code>.xacro</code> files are expanded if xacro is installed.</p>
+          <div class="add-found">
+            <div class="add-found-head"><strong>URDFs found on this machine</strong><div class="spacer"></div><button class="btn small" type="button" id="findBtn">Search</button></div>
+            <div class="picker-list" id="foundList"></div>
+          </div>
+        </div>
+        <div id="addNoServer" hidden>
+          <p class="field-help">
+            Adding robots by <b>file path</b> needs the viewer server (it reads the URDF and meshes from disk).
+            Start it on the robot with <code>python3 server/dot_viewer_server.py</code> and open the viewer from it.
+            Without it you can still open files from this computer:
+          </p>
+        </div>
+        <div class="add-local">
+          <button class="btn" type="button" data-action="open-files">URDF + mesh files…</button>
+          <button class="btn" type="button" data-action="open-folder">Package folder…</button>
+        </div>
+        <p class="field-error" id="addError"></p>
+        <div class="picker-actions">
+          <button class="btn" value="cancel" formnovalidate>Cancel</button>
+          <button class="btn btn-primary" value="add" id="addConfirm">Add robot</button>
+        </div>
+      </form>
+    </dialog>
+
+    <input type="file" id="fileInput" multiple hidden />
+    <input type="file" id="meshInput" multiple hidden accept=".stl,.dae,.obj,.glb,.gltf,.png,.jpg,.jpeg,.tga,.bmp" />
+    <input type="file" id="folderInput" webkitdirectory multiple hidden />
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
