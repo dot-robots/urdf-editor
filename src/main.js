@@ -33,12 +33,17 @@ const DEFAULTS = {
   editorWidth: 520,
   editorCollapsed: false,
   theme: null, // 'light' | 'dark' | null (follow the system)
-  tab: 'robots',
+  workspace: 'model', // 'model' (edit a URDF) | 'live' (the world, from MQTT)
+  tabs: { model: 'joints', live: 'robots' }, // open side-panel tab per workspace
+  emptyHintClosed: false, // the "No robots yet" card was closed
 };
 const settings = (() => {
   try {
     const s = JSON.parse(localStorage.getItem(STORE.settings) || '{}');
-    return { ...DEFAULTS, ...s, display: { ...DEFAULTS.display, ...(s.display || {}) } };
+    const tabs = { ...DEFAULTS.tabs, ...(s.tabs || {}) };
+    if (s.tab && !s.tabs) tabs[['robots', 'displays'].includes(s.tab) ? 'live' : 'model'] = s.tab; // older versions had one tab
+    delete s.tab;
+    return { ...DEFAULTS, ...s, tabs, display: { ...DEFAULTS.display, ...(s.display || {}) } };
   } catch {
     return structuredClone(DEFAULTS);
   }
@@ -53,6 +58,7 @@ let config = structuredClone(EMPTY_CONFIG); // the shared scene (server or local
 let hover = null; // { pick, x, y }
 let editorTarget = null; // what the editor cursor is on
 let booted = false;
+let workspace = 'model'; // 'model' | 'live': see setWorkspace()
 
 const viewer = new Viewer($('viewport'), {
   onHover(pick, x, y) {
@@ -60,6 +66,15 @@ const viewer = new Viewer($('viewport'), {
     showTooltip();
   },
   onClick(pick) {
+    if (workspace === 'live') {
+      // Live: clicking a robot selects it in the list (double-click edits it).
+      const e = pick?.robot?.entry;
+      if (e) {
+        robots.setActive(e.id);
+        robotsPanel.reveal(e.id);
+      }
+      return;
+    }
     if (!pick) {
       // Click on empty space: drop the editor outline.
       viewer.setFocus([]);
@@ -96,12 +111,23 @@ const displays = new DisplayManager({
   pixelRatio: () => viewer.renderer.getPixelRatio(),
   background: () => getComputedStyle(document.documentElement).getPropertyValue('--scene-bg').trim() || '#f4f4f4',
   dark: () => document.documentElement.dataset.theme === 'dark',
+  robots,
+  toast,
+  // From an AprilTags display's tag row: this tag is on that robot (or on none).
+  assignTag: (id, robotId) => {
+    const before = robots.entries.filter((e) => e.tag.id === id).map((e) => e.id);
+    robots.assignTag(id, robotId);
+    for (const rid of new Set([...before, robotId].filter(Boolean))) robotsPanel.refreshBody(rid);
+    const e = robotId && robots.byId(robotId);
+    if (e) toast(`Tag ${id} is on ${e.name}. Set where it sits on the robot in its settings (Robots tab).`);
+  },
 });
 
 // ---- per-frame work --------------------------------------------------------------------------------
 let lastSlow = 0;
 function frameTick(now) {
   displays.tick(now);
+  robots.followTags();
   if (now - lastSlow > 250) {
     lastSlow = now;
     robots.pollLive();
@@ -131,16 +157,17 @@ function showTooltip() {
   tooltip.show(
     describe(pick, robot, {
       degrees: settings.degrees,
-      manual: settings.manual && !live,
+      manual: workspace === 'model' && settings.manual && !live,
       dragJoint,
-      robotName: robots.entries.length > 1 ? e.name : '',
+      robotName: workspace === 'live' && robots.entries.length > 1 ? e.name : '',
       live,
       liveTopic: e.topics.joints,
+      workspace,
     }),
     x,
     y,
   );
-  if (e === robots.active) panel.setHot(pick.kind === 'joint' ? pick.name : settings.manual ? dragJoint : null);
+  if (e === robots.active && workspace === 'model') panel.setHot(pick.kind === 'joint' ? pick.name : settings.manual ? dragJoint : null);
 }
 
 // ---- joints panel ----------------------------------------------------------------------------------
@@ -193,35 +220,25 @@ function syncPanel(force = false) {
   updateLiveBanner();
 }
 
+/** Model workspace: say so when live joint states are arriving but deliberately not shown. */
 function updateLiveBanner() {
   const e = robots.active;
   const el = $('liveBanner');
-  const live = e && robots.isLive(e);
-  if (!live) {
-    if (!el.hidden) {
-      el.hidden = true;
-      el.dataset.html = '';
-      syncPanel(true);
-    }
+  if (workspace !== 'model' || !e || !robots.streaming(e)) {
+    el.hidden = true;
+    el.dataset.html = '';
     return;
   }
   const hz = e.jointRate.hz;
-  const html = `<span class="state-dot on"></span><span>Following <b>${esc(e.topics.joints)}</b>${hz ? ` · ${hz < 10 ? hz.toFixed(1) : Math.round(hz)} Hz` : ''}. Manual control is paused.</span><button class="btn small" data-live="pause">Stop following</button>`;
-  const wasHidden = el.hidden;
+  const html = `<span class="state-dot on"></span><span><b>${esc(e.topics.joints)}</b> is live${hz ? ` (${hz < 10 ? hz.toFixed(1) : Math.round(hz)} Hz)` : ''}. It's ignored while you edit, so the sliders are yours.</span><button class="btn small" data-live="open">Open Live</button>`;
   el.hidden = false;
   if (el.dataset.html !== html) {
     el.dataset.html = html;
     el.innerHTML = html;
   }
-  if (wasHidden) syncPanel(true);
 }
 $('liveBanner').addEventListener('click', (ev) => {
-  const e = robots.active;
-  if (!ev.target.closest('[data-live="pause"]') || !e) return;
-  robots.configure(e, { follow: false });
-  robots.pollLive();
-  updateLiveBanner();
-  toast(`Stopped following ${e.topics.joints}. Turn it back on in the robot's settings.`);
+  if (ev.target.closest('[data-live="open"]')) setWorkspace('live');
 });
 
 // ---- editor -----------------------------------------------------------------------------------------------
@@ -296,7 +313,7 @@ function updateEditorChrome() {
   sel.value = e?.id || '';
   sel.disabled = robots.entries.length < 2;
   $('robotName').textContent = e?.name || 'no robot';
-  document.title = e ? `${e.name} · Dot Robots Viewer` : 'Dot Robots · URDF Viewer';
+  document.title = workspace === 'live' ? 'Live · Dot Robots Viewer' : e ? `${e.name} · Dot Robots Viewer` : 'Dot Robots · URDF Viewer';
 
   const canSave = e?.source === 'path' && backend.server && !e.readOnly;
   $('saveBtn').hidden = !canSave;
@@ -336,7 +353,10 @@ $('editorBanner').addEventListener('click', async (ev) => {
 });
 
 $('editorRobot').addEventListener('change', (ev) => robots.setActive(ev.target.value));
-$('robotChip').addEventListener('click', () => setTab('robots'));
+$('robotChip').addEventListener('click', () => {
+  if (settings.editorCollapsed) setCollapsed(false);
+  $('editorRobot').focus();
+});
 
 function updateStatus() {
   const e = robots.active;
@@ -427,7 +447,7 @@ function targetLabel(t, e) {
 function applyEditorTarget() {
   const e = robots.active;
   for (const x of robots.entries) if (x !== e) x.view?.setEditorTarget(null);
-  if (!e?.view || !editorTarget || settings.editorCollapsed) {
+  if (!e?.view || !editorTarget || settings.editorCollapsed || workspace !== 'model') {
     e?.view?.setEditorTarget(null);
     viewer.setFocus([]);
     return;
@@ -442,13 +462,14 @@ robots.addEventListener('list', () => {
   robotsPanel.render();
   updateEditorChrome();
   $('robotCount').textContent = robots.entries.length || '';
-  $('emptyScene').hidden = robots.entries.length > 0 || !booted;
+  updateEmptyScene();
   frameListDirty = true;
 });
 robots.addEventListener('active', () => {
   switchEditorTo(robots.active);
   syncPanel(true);
   robotsPanel.render();
+  if (workspace === 'model' && booted && robots.active?.view) viewer.frame(true); // a different robot to edit
 });
 robots.addEventListener('rebuilt', (ev) => {
   const e = ev.detail;
@@ -461,8 +482,8 @@ robots.addEventListener('rebuilt', (ev) => {
   if (e.frameOnLoad && e.view) {
     e.frameOnLoad = false;
     const view = e.view;
-    viewer.frame(true, robots.entries.filter((x) => x.view && x.visible).map((x) => x.view));
-    view.ready.then(() => !view.disposed && viewer.frame(true, robots.entries.filter((x) => x.view && x.visible).map((x) => x.view)));
+    viewer.frame(true);
+    view.ready.then(() => !view.disposed && viewer.frame(true));
   }
   hover = null;
   tooltip.hide();
@@ -509,6 +530,7 @@ async function saveConfig() {
   }
 }
 displays.addEventListener('save', () => scheduleConfigSave());
+displays.addEventListener('frames', () => (frameListDirty = true));
 displays.addEventListener('list', () => {
   displaysPanel.render();
   $('displayCount').textContent = displays.items.length || '';
@@ -521,9 +543,11 @@ const robotsPanel = new RobotsPanel($('robotList'), {
   onFocus(e) {
     if (e.view) viewer.frame(true, [e.view]);
   },
+  onEdit: (e) => editRobot(e),
+  onHide: (e) => robots.setVisible(e, !e.visible),
   async onRemove(e) {
     if (e.dirty && !confirm(`${e.name} has unsaved changes. Remove it anyway?`)) return;
-    if (!e.dirty && !confirm(`Remove ${e.name} from the viewer?${e.source === 'path' ? ' (The URDF file is not deleted.)' : ''}`)) return;
+    if (!e.dirty && !confirm(`Remove ${e.name} from the viewer?${e.source === 'path' ? ' (The URDF file is not deleted.)' : ''}\n\nTo just stop showing it, use Hide (or the eye) instead.`)) return;
     if (editorOwner === e) editorOwner = null;
     robots.remove(e);
   },
@@ -582,7 +606,7 @@ $('saveBtn').addEventListener('click', () => saveRobot(robots.active));
 
 // ---- tabs ----------------------------------------------------------------------------------------------------------
 function setTab(tab) {
-  settings.tab = tab;
+  settings.tabs[workspace] = tab;
   for (const b of $('tabs').children) b.classList.toggle('active', b.dataset.tab === tab);
   for (const p of document.querySelectorAll('.tab-page')) p.hidden = p.dataset.page !== tab;
   saveSettings();
@@ -610,6 +634,8 @@ function setupMqtt() {
   hub.addEventListener('state', () => {
     const s = hub.state;
     $('mqttDot').className = `state-dot ${s === 'connected' ? 'on' : s === 'connecting' ? 'busy' : s === 'error' ? 'err' : ''}`;
+    $('wsLiveDot').className = $('mqttDot').className;
+    $('wsLiveDot').title = s === 'connected' ? 'MQTT connected' : '';
     let host = '';
     try {
       host = new URL(hub.url).host;
@@ -691,8 +717,19 @@ $('fixedFrames').addEventListener('change', (ev) => {
   config.fixedFrames = frames.fixed;
   for (const e of robots.entries) robots.applyPose(e);
   frameListDirty = true;
+  updateWorldFrame();
   scheduleConfigSave();
 });
+
+/** Live with Frames on: axes at the world origin, labelled with the fixed frame names. */
+function updateWorldFrame() {
+  viewer.setWorldFrame({ visible: workspace === 'live' && settings.display.frames, names: frames.fixed, markerScale: settings.display.markerScale });
+}
+
+function updateEmptyScene() {
+  $('emptyScene').hidden = robots.entries.length > 0 || !booted || settings.emptyHintClosed;
+}
+
 
 // Frame names for the frame inputs (robot/link).
 let frameListDirty = true;
@@ -708,9 +745,8 @@ async function addRobot(def, opts = {}) {
   if (!e.view) e.frameOnLoad = true; // frame it once it first builds
   else {
     const view = e.view;
-    const all = () => robots.entries.filter((x) => x.view && x.visible).map((x) => x.view);
-    viewer.frame(true, all());
-    view.ready.then(() => !view.disposed && viewer.frame(true, all()));
+    viewer.frame(true);
+    view.ready.then(() => !view.disposed && viewer.frame(true));
   }
   robotsPanel.render();
   updateEditorChrome();
@@ -840,15 +876,44 @@ function pickUrdf(urdfs) {
   });
 }
 
-function toast(message, error = false) {
+function toast(message, error = false, action = null) {
   const el = document.createElement('div');
   el.className = `toast${error ? ' error' : ''}`;
   el.textContent = message;
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-action';
+    b.textContent = action.label;
+    b.addEventListener('click', () => {
+      action.run();
+      el.remove();
+    });
+    el.appendChild(b);
+  }
   $('toasts').appendChild(el);
-  setTimeout(() => el.remove(), error ? 6000 : 2800);
+  setTimeout(() => el.remove(), error ? 6000 : action ? 5000 : 2800);
 }
 
 // ---- top bar --------------------------------------------------------------------------------------------------------
+// Popovers in scrolling panels (Add display) are placed against the window: below the button if
+// they fit, else on whichever side has more room, scrolling inside if they're still too tall.
+function placeFloating(m) {
+  const pop = m.querySelector('.menu-pop.float');
+  if (!pop) return;
+  const r = m.querySelector('.btn').getBoundingClientRect();
+  const gap = 8, edge = 8;
+  const below = innerHeight - r.bottom - gap - edge, above = r.top - gap - edge;
+  pop.style.maxHeight = 'none';
+  const down = pop.scrollHeight <= below || below >= above;
+  Object.assign(pop.style, {
+    left: `${r.left}px`,
+    width: `${r.width}px`,
+    maxHeight: `${Math.max(160, down ? below : above)}px`,
+    top: down ? `${r.bottom + gap}px` : 'auto',
+    bottom: down ? 'auto' : `${innerHeight - r.top + gap}px`,
+  });
+}
+
 function setupMenus(openAddDialog) {
   const menus = [...document.querySelectorAll('.menu')];
   for (const m of menus) {
@@ -857,14 +922,21 @@ function setupMenus(openAddDialog) {
       const open = !m.classList.contains('open');
       menus.forEach((x) => x.classList.remove('open'));
       m.classList.toggle('open', open);
+      if (open) placeFloating(m);
     });
     // Clicks inside a popover (forms) shouldn't close it; menu items do.
     m.querySelector('.menu-pop').addEventListener('click', (e) => {
       if (!e.target.closest('button[role="menuitem"], #samplesMenu button, #addDisplayMenu button')) e.stopPropagation();
     });
   }
-  document.addEventListener('click', () => menus.forEach((x) => x.classList.remove('open')));
-  document.addEventListener('keydown', (e) => e.key === 'Escape' && menus.forEach((x) => x.classList.remove('open')));
+  const closeAll = () => menus.forEach((x) => x.classList.remove('open'));
+  document.addEventListener('click', closeAll);
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && closeAll());
+  // A floating popover stays where it was put, so close it when what's under it scrolls away.
+  document.addEventListener('scroll', (e) => {
+    if (!e.target.closest?.('.menu-pop')) menus.filter((m) => m.querySelector('.menu-pop.float')).forEach((m) => m.classList.remove('open'));
+  }, true);
+  addEventListener('resize', () => menus.filter((m) => m.classList.contains('open')).forEach(placeFloating));
 
   const samples = $('samplesMenu');
   for (const s of SAMPLES) {
@@ -950,6 +1022,7 @@ function setupDisplayControls() {
       settings.display[key] = el.checked;
       robots.setDisplay({ [key]: el.checked });
       viewer.hoverDirty = true;
+      if (key === 'frames') updateWorldFrame();
       saveSettings();
     });
   }
@@ -979,6 +1052,7 @@ function setupDisplayControls() {
     settings.display.markerScale = 2 ** Number(marker.value);
     robots.setDisplay({ markerScale: settings.display.markerScale });
     showMarker();
+    updateWorldFrame();
     applyEditorTarget();
     saveSettings();
   });
@@ -988,12 +1062,10 @@ function setupJointControls() {
   const modeSeg = $('modeSeg');
   const applyMode = () => {
     for (const b of modeSeg.children) b.classList.toggle('active', (b.dataset.mode === 'manual') === settings.manual);
-    viewer.manualMode = settings.manual;
+    viewer.manualMode = workspace === 'model' && settings.manual;
     panel.setSettings({ manual: settings.manual });
     $('zeroBtn').disabled = $('randomBtn').disabled = !settings.manual;
-    $('hudHint').innerHTML = settings.manual
-      ? '<b>Drag the robot</b> to move a joint<span class="sep">|</span><b>Drag</b> background to orbit<span class="sep">|</span><b>Right-drag</b> pan<span class="sep">|</span><b>Scroll</b> zoom<span class="sep">|</span><b>Click</b> to find in code'
-      : '<b>Drag</b> to orbit<span class="sep">|</span><b>Right-drag</b> pan<span class="sep">|</span><b>Scroll</b> zoom<span class="sep">|</span><b>Hover</b> for info<span class="sep">|</span><b>Click</b> to find in code';
+    updateHint();
   };
   modeSeg.addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -1123,7 +1195,9 @@ function setupLayout() {
     const k = e.key.toLowerCase();
     if (k === 'f') viewer.frame(true);
     else if (k === 'd') toggleTheme();
-    else if (k === 't' && hover?.pick.robot && hover.pick.kind !== 'joint') {
+    else if (k === 'm') setWorkspace('model');
+    else if (k === 'l') setWorkspace('live');
+    else if (k === 't' && workspace === 'live' && hover?.pick.robot && hover.pick.kind !== 'joint') {
       // Trail for the hovered link/frame.
       const e2 = hover.pick.robot.entry;
       const frame = `${e2.name}/${hover.pick.name}`;
@@ -1131,6 +1205,14 @@ function setupLayout() {
       displays.add('trail', { frame });
       setTab('displays');
       toast(`Added a trail for ${frame}`);
+    } else if (k === 'h' && workspace === 'live') {
+      // Hide the robot under the mouse, else the selected one.
+      const target = hover?.pick.robot?.entry || robots.active;
+      if (!target?.visible) return;
+      robots.setVisible(target, false);
+      hover = null;
+      tooltip.hide();
+      toast(`Hid ${target.name}. Show it again with its eye in the Robots tab`, false, { label: 'Undo', run: () => robots.setVisible(target, true) });
     }
   });
 
@@ -1142,6 +1224,89 @@ function setupLayout() {
   });
 }
 
+// ---- workspaces ---------------------------------------------------------------------------------------------------------------------
+// Model: one robot's URDF. Editor, joint sliders; the robot sits alone at the origin and MQTT is ignored.
+// Live:  every robot at its place in the world, live joints and poses, sensor displays. No editing.
+const WS_TABS = { model: ['joints', 'view'], live: ['robots', 'displays', 'view'] };
+const cameraViews = {}; // each workspace keeps its own camera
+
+function setWorkspace(ws, { initial = false } = {}) {
+  ws = ws === 'live' ? 'live' : 'model';
+  if (ws === workspace && !initial) return;
+  if (!initial) cameraViews[workspace] = { ...viewer.cameraView, robot: robots.activeId };
+  if (ws !== 'model') flushParse();
+  workspace = ws;
+  settings.workspace = ws;
+  saveSettings();
+  document.documentElement.dataset.ws = ws;
+  if (location.hash !== `#${ws}`) history.replaceState(null, '', `#${ws}`);
+  for (const b of $('wsSeg').children) b.classList.toggle('active', b.dataset.ws === ws);
+
+  robots.setWorkspace(ws);
+  displays.setPaused(ws !== 'live');
+  updateWorldFrame();
+  viewer.manualMode = ws === 'model' && settings.manual;
+  hover = null;
+  tooltip.hide();
+  panel.setHot(null);
+  setTab(WS_TABS[ws].includes(settings.tabs[ws]) ? settings.tabs[ws] : WS_TABS[ws][0]);
+  updateHint();
+  applyEditorTarget();
+  syncPanel(true);
+  updateEditorChrome();
+  robotsPanel.render();
+  if (initial) return;
+  // Back to where the camera was in this workspace (in Model, only if it's the same robot).
+  const v = cameraViews[ws];
+  if (v && (ws === 'live' || v.robot === robots.activeId)) viewer.flyTo(v.position, v.target, true);
+  else viewer.frame(true);
+}
+
+/** Open a robot in the Model workspace, optionally at the part that was double-clicked. */
+function editRobot(e, pick = null) {
+  if (!e) return;
+  robots.setActive(e.id);
+  setWorkspace('model');
+  if (pick) reveal(pick.kind === 'joint' ? 'joint' : 'link', pick.name);
+  else if (settings.editorCollapsed) setCollapsed(false);
+}
+
+function updateHint() {
+  const parts =
+    workspace === 'live'
+      ? ['<b>Drag</b> to orbit', '<b>Right-drag</b> pan', '<b>Scroll</b> zoom', '<b>Click</b> to select', '<b>Double-click</b> to edit the URDF']
+      : settings.manual
+        ? ['<b>Drag the robot</b> to move a joint', '<b>Drag</b> background to orbit', '<b>Right-drag</b> pan', '<b>Scroll</b> zoom', '<b>Click</b> to find in code']
+        : ['<b>Drag</b> to orbit', '<b>Right-drag</b> pan', '<b>Scroll</b> zoom', '<b>Hover</b> for info', '<b>Click</b> to find in code'];
+  $('hudHint').innerHTML = parts.join('<span class="sep">|</span>');
+}
+
+function setupEmptyScene() {
+  $('emptyClose').addEventListener('click', () => {
+    settings.emptyHintClosed = true;
+    saveSettings();
+    updateEmptyScene();
+  });
+}
+
+function setupWorkspaces() {
+  const fromHash = () => {
+    const h = location.hash.slice(1);
+    return h === 'live' || h === 'model' ? h : null;
+  };
+  $('wsSeg').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-ws]');
+    if (b) setWorkspace(b.dataset.ws);
+  });
+  window.addEventListener('hashchange', () => fromHash() && setWorkspace(fromHash()));
+  viewer.renderer.domElement.addEventListener('dblclick', (ev) => {
+    if (workspace !== 'live') return;
+    const pick = viewer.pick(ev.clientX, ev.clientY);
+    if (pick?.robot?.entry) editRobot(pick.robot.entry, pick);
+  });
+  setWorkspace(fromHash() || settings.workspace, { initial: true });
+}
+
 // ---- boot --------------------------------------------------------------------------------------------------------------------------------
 async function boot() {
   const openAddDialog = setupAddDialog();
@@ -1151,7 +1316,8 @@ async function boot() {
   setupJointControls();
   setupLayout();
   const mqttUi = setupMqtt();
-  setTab(settings.tab);
+  setupEmptyScene();
+  setupWorkspaces();
   applyTheme();
   hub.dispatchEvent(new CustomEvent('state'));
 
@@ -1176,6 +1342,7 @@ async function boot() {
   $('mqttUrl').value = config.mqtt?.url || '';
   frames.setFixedFrames(config.fixedFrames);
   $('fixedFrames').value = frames.fixed.join(', ');
+  updateWorldFrame();
   $('mqttAuto').checked = config.mqtt?.autoConnect !== false;
 
   // Robots from the config (in order), then anything asked for in the URL.
@@ -1212,7 +1379,7 @@ async function boot() {
   robotsPanel.render();
   displaysPanel.render();
   $('displayCount').textContent = displays.items.length || '';
-  $('emptyScene').hidden = robots.entries.length > 0;
+  updateEmptyScene();
   viewer.updateGround();
   viewer.frame();
   Promise.all(robots.entries.map((e) => e.view?.ready)).then(() => {
@@ -1239,6 +1406,10 @@ window.dotViewer = {
     return robots.active?.view || null;
   },
   jointLimits,
+  get workspace() {
+    return workspace;
+  },
+  setWorkspace,
   setTheme: (t) => {
     settings.theme = t;
     applyTheme();

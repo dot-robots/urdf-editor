@@ -98,6 +98,7 @@ export class ImageDisplay extends OverlayDisplay {
 // ---------------------------------------------------------------------------------------------
 /** A number or text from any topic (battery voltage, temperature, status...) with a sparkline. */
 export class ValueDisplay extends OverlayDisplay {
+  static whilePaused = 'process'; // cheap, and the history graph needs every sample at its time
   static type = 'value';
   static label = 'Value';
   static description = 'Show a number or text from a topic, with a history graph';

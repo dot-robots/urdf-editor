@@ -9,6 +9,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const DEG = 180 / Math.PI;
 const round = (v, d = 4) => +Number(v).toFixed(d);
 
+/** A number input holds a complete number (not empty or half-typed like "-"). */
+const numberReady = (inp) => inp.value !== '' && !inp.validity.badInput;
+
 export function renderForm(container, fields, values, onChange) {
   container.textContent = '';
   container.classList.add('form');
@@ -20,6 +23,10 @@ export function renderForm(container, fields, values, onChange) {
     const label = `<label for="${id}">${esc(f.label)}${f.unit && f.type !== 'range' ? ` <small>(${esc(f.unit)})</small>` : ''}</label>`;
 
     switch (f.type) {
+      case 'heading': {
+        wrap.innerHTML = `<h4 class="form-heading">${esc(f.label)}</h4>`;
+        break;
+      }
       case 'checkbox': {
         wrap.innerHTML = `<label class="check"><input type="checkbox" id="${id}" ${value ? 'checked' : ''}/><span class="checkbox"></span><span>${esc(f.label)}</span></label>`;
         wrap.querySelector('input').addEventListener('change', (e) => onChange({ [f.key]: e.target.checked }));
@@ -43,10 +50,15 @@ export function renderForm(container, fields, values, onChange) {
       }
       case 'number': {
         wrap.innerHTML = `${label}<input type="number" id="${id}" value="${esc(value)}" step="${f.step ?? 'any'}" ${f.min !== undefined ? `min="${f.min}"` : ''} ${f.max !== undefined ? `max="${f.max}"` : ''}/>`;
-        wrap.querySelector('input').addEventListener('change', (e) => {
-          const v = Number(e.target.value);
+        const inp = wrap.querySelector('input');
+        // Applies as the value changes (typing, holding an arrow or the spinner), not just on blur.
+        const send = () => {
+          if (!numberReady(inp)) return;
+          const v = Number(inp.value);
           if (Number.isFinite(v)) onChange({ [f.key]: v });
-        });
+        };
+        inp.addEventListener('input', send);
+        inp.addEventListener('change', send);
         break;
       }
       case 'color': {
@@ -59,15 +71,21 @@ export function renderForm(container, fields, values, onChange) {
         const angles = f.type === 'angles3';
         const v = (value || [0, 0, 0]).map((x) => round(angles ? x * DEG : x, angles ? 2 : 4));
         const names = f.names || (angles ? ['roll', 'pitch', 'yaw'] : ['x', 'y', 'z']);
+        // Arrow keys / the spinner step 1 cm or 1° (any value can still be typed).
+        const step = f.step ?? (angles ? 1 : 0.01);
         wrap.innerHTML = `${label}<div class="vec3">${names
-          .map((n, i) => `<label><span>${n}</span><input type="number" step="${f.step ?? 'any'}" value="${v[i]}" ${i === 0 ? `id="${id}"` : ''}/></label>`)
+          .map((n, i) => `<label><span>${n}</span><input type="number" step="${step}" value="${v[i]}" ${i === 0 ? `id="${id}"` : ''}/></label>`)
           .join('')}</div>`;
         const inputs = [...wrap.querySelectorAll('input')];
+        // Live: the robot moves while you type or hold an arrow. Half-typed values ("-", "1e") wait.
+        const send = (live) => {
+          if (live && !inputs.every(numberReady)) return;
+          const nums = inputs.map((x) => Number(x.value) || 0);
+          onChange({ [f.key]: angles ? nums.map((x) => x / DEG) : nums });
+        };
         for (const inp of inputs) {
-          inp.addEventListener('change', () => {
-            const nums = inputs.map((x) => Number(x.value) || 0);
-            onChange({ [f.key]: angles ? nums.map((x) => x / DEG) : nums });
-          });
+          inp.addEventListener('input', () => send(true));
+          inp.addEventListener('change', () => send(false));
         }
         break;
       }

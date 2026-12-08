@@ -49,6 +49,8 @@ export class Display {
   static label = '';
   static description = '';
   static needsTopic = true;
+  /** What to do with messages while paused (Model workspace): keep the 'latest', 'queue' all, or 'process' them. */
+  static whilePaused = 'latest';
   static fields = [];
   static defaults = {};
 
@@ -76,6 +78,23 @@ export class Display {
 
   receive(msg) {
     this.rate.tick();
+    const mode = this.ctx.paused?.() ? this.constructor.whilePaused : 'process';
+    if (mode === 'latest') this.held = [msg]; // only the newest matters: drawn when Live opens
+    else if (mode === 'queue') {
+      this.held ??= [];
+      if (this.held.push(msg) > 1000) this.held.shift();
+    } else this.process(msg);
+  }
+
+  /** Back from pause: draw what arrived meanwhile, now that robots are back in place. */
+  resume() {
+    const held = this.held || [];
+    this.held = null;
+    this.onResume?.();
+    for (const msg of held) this.process(msg);
+  }
+
+  process(msg) {
     this.lastTopic = msg.topic;
     try {
       const r = this.onMessage(msg);

@@ -12,6 +12,7 @@ const ns = (topic) => clean(topic).split('/')[0];
  *   "<robot name>/<link>"                                              -> that robot's link
  *   "<robot name>"                                                     -> that robot's root link
  *   "<link>"                                                           -> the robot that has that link
+ *   a name from a frame source (e.g. AprilTag and camera frames)       -> that frame
  * When several robots have the same link (they all have a base_link, say), the robot whose
  * name or topics share the message topic's first segment wins (dot_rover/scan -> dot_rover),
  * then the robot being edited, then the first one.
@@ -20,7 +21,17 @@ export class Frames {
   constructor(world, robots) {
     this.world = world;
     this.robots = robots; // RobotManager
+    this.sources = new Set(); // { frameNames(): string[], frameObject(name): Object3D|null }
     this.setFixedFrames(DEFAULT_FIXED_FRAMES);
+  }
+
+  /** Something that owns named frames (an AprilTag display, say). Its names win over robot links. */
+  addSource(source) {
+    this.sources.add(source);
+  }
+
+  removeSource(source) {
+    this.sources.delete(source);
   }
 
   setFixedFrames(names) {
@@ -36,6 +47,10 @@ export class Frames {
   resolve(id, hint = {}) {
     id = clean(id);
     if (this.worldNames.has(id)) return this.world;
+    for (const s of this.sources) {
+      const obj = s.frameObject(id);
+      if (obj) return obj;
+    }
     const entries = this.robots.entries.filter((e) => e.view);
     const root = (e) => e.view.links.get(e.view.model.roots[0])?.obj || null;
     const slash = id.indexOf('/');
@@ -68,9 +83,35 @@ export class Frames {
     return target.copy(this.world.matrixWorld).invert().multiply(obj.matrixWorld);
   }
 
+  /** An AprilTag by ID, from a source that has it (an AprilTags display): {matrix (world), seen, size, hidden}. */
+  tag(id) {
+    for (const s of this.sources) {
+      const t = s.tagFrame?.(id);
+      if (!t) continue;
+      t.object.updateWorldMatrix(true, false);
+      return { matrix: new THREE.Matrix4().copy(this.world.matrixWorld).invert().multiply(t.object.matrixWorld), seen: t.seen, size: t.size, hidden: !!t.hidden };
+    }
+    return null;
+  }
+
+  tagSize(id) {
+    for (const s of this.sources) {
+      const t = s.tagFrame?.(id);
+      if (t) return t.size;
+    }
+    for (const s of this.sources) if (s.pi?.cfg) return Number(s.pi.cfg.tag_sizes?.[id]) || Number(s.pi.cfg.tag_size) || null;
+    return null;
+  }
+
+  hasTagSource() {
+    for (const s of this.sources) if (s.tagFrame) return true;
+    return false;
+  }
+
   /** All frame names, for autocompletion. */
   list() {
     const out = [...this.fixed];
+    for (const s of this.sources) out.push(...s.frameNames());
     for (const e of this.robots.entries) {
       if (!e.view) continue;
       for (const l of e.view.links.keys()) out.push(`${e.name}/${l}`);

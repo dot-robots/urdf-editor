@@ -30,6 +30,7 @@ class RowList {
         this.rows.delete(id);
       }
     }
+    let prev = null;
     for (const item of items) {
       const id = idOf(item);
       let r = this.rows.get(id);
@@ -47,7 +48,11 @@ class RowList {
         this.bind(r, id);
       }
       r.item = item;
-      this.el.appendChild(r.row); // keeps list order
+      // Keep list order, moving only rows that are out of place: moving a row takes the focus
+      // out of a field being edited in it.
+      const want = prev ? prev.nextSibling : this.el.firstChild;
+      if (r.row !== want) this.el.insertBefore(r.row, want);
+      prev = r.row;
     }
   }
 
@@ -63,15 +68,26 @@ class RowList {
 
 // ---------------------------------------------------------------------------------------------
 export class RobotsPanel extends RowList {
-  constructor(el, { robots, onActivate, onFocus, onRemove, onReload, onSave, onDownload }) {
+  constructor(el, { robots, onActivate, onFocus, onEdit, onHide, onRemove, onReload, onSave, onDownload }) {
     super(el);
     this.robots = robots;
-    this.cb = { onActivate, onFocus, onRemove, onReload, onSave, onDownload };
+    this.cb = { onActivate, onFocus, onEdit, onHide, onRemove, onReload, onSave, onDownload };
+  }
+
+  /** Redraw a robot's open settings (changed from elsewhere). Not while one of its fields is being edited. */
+  refreshBody(id) {
+    const r = this.rows.get(id);
+    if (r?.expanded && !r.body.contains(document.activeElement)) this.renderBody(r);
+  }
+
+  /** Scroll a robot's row into view (clicked in the 3D view). */
+  reveal(id) {
+    this.rows.get(id)?.row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   bind(r, id) {
     const e = () => this.robots.byId(id);
-    r.head.querySelector('.eye').addEventListener('click', () => this.robots.setVisible(e(), !e().visible));
+    r.head.querySelector('.eye').addEventListener('click', () => this.cb.onHide(e()));
     r.head.querySelector('.item-main').addEventListener('click', () => this.cb.onActivate(e()));
     r.head.querySelector('.item-main').addEventListener('dblclick', () => this.cb.onFocus(e()));
     r.head.querySelector('.chev').addEventListener('click', () => this.toggle(id));
@@ -92,13 +108,15 @@ export class RobotsPanel extends RowList {
     r.row.classList.toggle('is-hidden', !e.visible);
     const eye = r.head.querySelector('.eye');
     eye.innerHTML = e.visible ? ICON.eye : ICON.eyeOff;
-    eye.title = e.visible ? 'Hide this robot' : 'Show this robot';
+    eye.title = e.visible ? 'Hide this robot (H over it in the 3D view)' : 'Show this robot';
+    const hideBtn = r.body.querySelector('.hide-btn');
+    if (hideBtn) hideBtn.textContent = e.visible ? 'Hide' : 'Show';
     r.head.querySelector('.item-title').innerHTML = `${esc(e.name || '(loading)')}${e.dirty ? ' <i class="dirty-dot" title="Unsaved changes">●</i>' : ''}`;
     const sub = e.source === 'path' ? e.path : e.local ? 'local files · not on the robot' : e.label || 'stored in the viewer';
     const subEl = r.head.querySelector('.item-sub');
     subEl.textContent = sub;
     subEl.title = sub;
-    r.head.querySelector('.item-main').title = active ? 'Being edited · double-click to zoom to it' : 'Click to edit · double-click to zoom to it';
+    r.head.querySelector('.item-main').title = `${active ? 'Selected' : 'Click to select'} · double-click to zoom to it`;
     this.renderBadges(r, e);
   }
 
@@ -115,8 +133,10 @@ export class RobotsPanel extends RowList {
       else if (!e.follow) b.push(['muted', 'paused', 'Not following live joint states']);
       else b.push(['muted', 'no data', `Waiting for ${e.topics.joints}`]);
     }
-    if (e.topics.pose && e.poseRate.age < 2000) b.push(['live', `pose ${hz(e.poseRate)}`, `Pose of ${e.poseLinkUsed || 'the root link'} from ${e.topics.pose}`]);
-    if (e.poseWarning) b.push(['warn', 'pose frame', e.poseWarning]);
+    if (e.topics.pose && e.poseRate.age < 2000 && !e.placedByTag) b.push(['live', `pose ${hz(e.poseRate)}`, `Pose of ${e.poseLinkUsed || 'the root link'} from ${e.topics.pose}`]);
+    if (e.poseWarning && !e.placedByTag) b.push(['warn', 'pose frame', e.poseWarning]);
+    const tag = this.robots.tagStatus(e);
+    if (tag) b.push([tag.level, tag.text, tag.title]);
     const html = b.map(([k, t, title]) => `<span class="badge badge--${k}" title="${esc(title || t)}">${esc(t)}</span>`).join('');
     const el = r.head.querySelector('.item-badges');
     if (el.innerHTML !== html) el.innerHTML = html;
@@ -162,8 +182,46 @@ export class RobotsPanel extends RowList {
           help: 'Pose, PoseStamped, Odometry, TransformStamped or {"x", "y", "yaw"}. Moves the robot in the world (replaces the position above).',
         },
         { key: 'follow', label: 'Follow live joint states', type: 'checkbox' },
+        { type: 'heading', label: 'AprilTag on the robot' },
+        {
+          key: 'tagId',
+          label: 'Tag ID',
+          type: 'text',
+          placeholder: 'none',
+          help: 'A tag the ceiling camera sees (AprilTags display) places the robot in Live, instead of the position and pose topic above. Leave empty for no tag.',
+        },
+        ...(e.tag.id === null
+          ? []
+          : [
+              {
+                key: 'tagLink',
+                label: 'The tag is on link',
+                type: 'select',
+                options: tagLinkOptions(e),
+              },
+              { key: 'tagXyz', label: 'Tag position on that link', type: 'vec3', unit: 'm', help: 'Where the centre of the tag is, in the link\'s frame.' },
+              {
+                key: 'tagRpy',
+                label: 'Tag rotation on that link',
+                type: 'angles3',
+                unit: '°',
+                help: 'Tag axes: x to the right of the printed tag, y toward its top, z out of its face. All zero: face up along the link\'s z, top toward the link\'s +y (left). Yaw −90° turns its top to the front (+x). The tag is drawn on the robot so you can check it.',
+              },
+            ]),
       ],
-      { name: e.name, poseLink: e.poseLink, xyz: e.pose.xyz, rpy: e.pose.rpy, joints: e.topics.joints, pose: e.topics.pose, follow: e.follow },
+      {
+        name: e.name,
+        poseLink: e.poseLink,
+        xyz: e.pose.xyz,
+        rpy: e.pose.rpy,
+        joints: e.topics.joints,
+        pose: e.topics.pose,
+        follow: e.follow,
+        tagId: e.tag.id === null ? '' : String(e.tag.id),
+        tagLink: e.tag.link,
+        tagXyz: e.tag.xyz,
+        tagRpy: e.tag.rpy,
+      },
       (patch) => {
         if ('name' in patch) this.robots.configure(e, { name: patch.name });
         if ('poseLink' in patch) this.robots.configure(e, { poseLink: patch.poseLink });
@@ -172,6 +230,17 @@ export class RobotsPanel extends RowList {
         if ('joints' in patch) this.robots.configure(e, { topics: { joints: patch.joints } });
         if ('pose' in patch) this.robots.configure(e, { topics: { pose: patch.pose } });
         if ('follow' in patch) this.robots.configure(e, { follow: patch.follow });
+        if ('tagId' in patch) {
+          const v = patch.tagId === '' ? null : Number(patch.tagId);
+          if (v === null || (Number.isInteger(v) && v >= 0)) {
+            if (v === null) this.robots.configure(e, { tag: { id: null } });
+            else this.robots.assignTag(v, e.id); // a tag is on one robot at a time
+          }
+          this.renderBody(r); // show / hide the tag's link and offset (and undo a bad ID)
+        }
+        if ('tagLink' in patch) this.robots.configure(e, { tag: { link: patch.tagLink } });
+        if ('tagXyz' in patch) this.robots.configure(e, { tag: { xyz: patch.tagXyz } });
+        if ('tagRpy' in patch) this.robots.configure(e, { tag: { rpy: patch.tagRpy } });
       },
     );
     const actions = r.body.lastElementChild;
@@ -181,7 +250,9 @@ export class RobotsPanel extends RowList {
       b.textContent = label;
       b.addEventListener('click', fn);
       actions.appendChild(b);
+      return b;
     };
+    btn('Edit URDF', () => this.cb.onEdit(e), 'btn-primary');
     btn('Zoom to', () => this.cb.onFocus(e));
     if (e.source === 'path') btn('Reload file', () => this.cb.onReload(e));
     if (e.source === 'path' && !e.readOnly) btn('Save', () => this.cb.onSave(e));
@@ -189,6 +260,7 @@ export class RobotsPanel extends RowList {
     const sp = document.createElement('div');
     sp.className = 'spacer';
     actions.appendChild(sp);
+    btn(e.visible ? 'Hide' : 'Show', () => this.cb.onHide(e), 'hide-btn').title = 'Stop showing it, but keep it in the list';
     btn('Remove', () => this.cb.onRemove(e), 'danger');
   }
 }
@@ -198,6 +270,14 @@ function poseLinkOptions(e) {
   const root = e.model?.roots[0] || 'root link';
   const opts = [['', `Auto: child_frame_id, else the root (${root})`], ...links.map((l) => [l, l === root ? `${l} (root)` : l])];
   if (e.poseLink && !links.includes(e.poseLink)) opts.push([e.poseLink, `${e.poseLink} (not in the URDF)`]);
+  return opts;
+}
+
+function tagLinkOptions(e) {
+  const links = e.model ? [...e.model.links.keys()] : [];
+  const root = e.model?.roots[0] || 'root link';
+  const opts = [['', `${root} (root)`], ...links.filter((l) => l !== root).map((l) => [l, l])];
+  if (e.tag.link && !links.includes(e.tag.link)) opts.push([e.tag.link, `${e.tag.link} (not in the URDF)`]);
   return opts;
 }
 
@@ -265,11 +345,14 @@ export class DisplaysPanel extends RowList {
   renderBody(r) {
     const d = r.item;
     const T = d.constructor;
-    r.body.innerHTML = `<div class="display-form"></div><div class="item-actions"></div>`;
+    r.body.innerHTML = `<div class="display-form"></div><div class="display-extra"></div><div class="item-actions"></div>`;
     renderForm(r.body.firstElementChild, [{ key: 'name', label: 'Name', type: 'text', placeholder: T.label }, ...T.fields], d.cfg, (patch) => {
       this.displays.update(d, patch);
       this.renderHead(r, d);
     });
+    const extra = r.body.querySelector('.display-extra');
+    if (d.renderSettings) d.renderSettings(extra); // e.g. the AprilTag display's list of tags
+    else extra.remove();
     const actions = r.body.lastElementChild;
     const btn = (html, title, fn, cls = '') => {
       const b = document.createElement('button');

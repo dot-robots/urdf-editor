@@ -282,6 +282,11 @@ export class TrailDisplay extends Display {
     this.line = null;
   }
 
+  /** The robot didn't move while paused (it sat at the origin): start a fresh trail. */
+  onResume() {
+    this.clear();
+  }
+
   clear() {
     this.samples = [];
     this.clearLine();
@@ -309,6 +314,7 @@ const SHARED_GEOS = new Set([unitBox, unitSphere, unitCylinder]);
 
 /** visualization_msgs/Marker and MarkerArray (the common types). */
 export class MarkerDisplay extends Display {
+  static whilePaused = 'queue'; // every message can add or delete markers
   static type = 'marker';
   static label = 'Markers';
   static description = 'visualization_msgs/Marker or MarkerArray';

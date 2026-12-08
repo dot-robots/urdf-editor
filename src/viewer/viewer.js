@@ -6,6 +6,7 @@ import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { createFrameTriad } from './markers.js';
 
 const _v = new THREE.Vector3();
 
@@ -84,7 +85,23 @@ export class Viewer {
       new THREE.ShadowMaterial({ opacity: 0.14 }),
     );
     this.shadowCatcher.receiveShadow = true;
+    // See-through except for shadows, so it mustn't hide what's just under it (a floor tag measured
+    // a few millimetres low, say).
+    this.shadowCatcher.material.depthWrite = false;
     this.scene.add(this.shadowCatcher);
+
+    // The world origin, where every fixed frame (world, map, odom…) is. Not pickable.
+    this.worldFrame = createFrameTriad();
+    this.worldFrame.name = 'world-frame';
+    this.worldFrame.visible = false;
+    const tag = document.createElement('div');
+    tag.className = 'label3d label3d--world';
+    tag.appendChild(document.createElement('span'));
+    this.worldLabel = new CSS2DObject(tag);
+    this.worldLabel.visible = false;
+    this.worldFrame.add(this.worldLabel);
+    this.scene.add(this.worldFrame);
+    this.worldFrameScale = 1;
 
     this.grid = null;
     this.gridVisible = true;
@@ -110,6 +127,9 @@ export class Viewer {
     // Capture phase on the container runs before OrbitControls' own listener on the canvas,
     // so starting a joint drag can switch orbiting off for this gesture.
     container.addEventListener('pointerdown', (e) => this.handleDown(e), true);
+    // Same trick for the wheel: over a joint it turns the joint instead of zooming.
+    container.addEventListener('wheel', (e) => this.handleWheel(e), { capture: true, passive: false });
+    this.wheel = null; // { robot, joint, timer } while scrolling a joint
     el.addEventListener('pointermove', (e) => this.handleMove(e));
     el.addEventListener('pointerup', (e) => this.handleUp(e));
     el.addEventListener('pointercancel', (e) => this.handleUp(e));
@@ -138,6 +158,20 @@ export class Viewer {
 
   get robot() {
     return this.robots[0] || null;
+  }
+
+  /** Axes at the world origin, labelled with the fixed frame names (they're all the same place). */
+  setWorldFrame({ visible, names = [], markerScale = 1 }) {
+    this.worldFrame.visible = this.worldLabel.visible = !!visible;
+    this.worldLabel.element.firstChild.textContent = names.length ? names.join(' · ') : 'world';
+    this.worldLabel.element.title = names.length > 1 ? `${names.join(', ')}: fixed frames, all at the world origin` : '';
+    this.worldFrameScale = markerScale;
+    this.sizeWorldFrame();
+  }
+
+  sizeWorldFrame() {
+    // A bit bigger than the robots' link axes, so it stands out.
+    this.worldFrame.scale.setScalar((this.gridCell || 0.1) * 2.5 * this.worldFrameScale);
   }
 
   setGrid(visible) {
@@ -206,6 +240,7 @@ export class Viewer {
       this.shadowCatcher.scale.setScalar(cell * divisions);
     }
     this.sceneSize = all.isEmpty() ? size : Math.max(size, all.getSize(_v).length());
+    this.sizeWorldFrame();
     this.fitShadows(all.isEmpty() ? new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(1, 1, 1)) : all);
     this.lastGroundCheck = performance.now();
   }
@@ -291,7 +326,6 @@ export class Viewer {
   }
 
   /** Point the camera at the robots (or the given ones) from a 3/4 view. */
-  /** Point the camera at the robot from a 3/4 view. */
   frame(animate = false, views = this.robots) {
     const box = this.sceneBounds(views);
     if (box.isEmpty()) return;
@@ -301,8 +335,17 @@ export class Viewer {
     const fit = Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * this.camera.aspect));
     const dist = (radius / Math.sin(fit / 2)) * 1.3;
     const dir = new THREE.Vector3(1.15, 0.85, 0.75).normalize();
-    const target = center;
-    const position = center.clone().addScaledVector(dir, dist);
+    this.flyTo(center.clone().addScaledVector(dir, dist), center, animate);
+  }
+
+  /** Where the camera is, to come back to it later with flyTo(). */
+  get cameraView() {
+    return { position: this.camera.position.clone(), target: this.controls.target.clone() };
+  }
+
+  /** Move the camera to `position`, looking at `target`. */
+  flyTo(position, target, animate = false) {
+    this.cameraTween = null;
     if (!animate) {
       this.controls.target.copy(target);
       this.camera.position.copy(position);
@@ -496,6 +539,63 @@ export class Viewer {
     if (down && down.button === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) {
       this.onClick(this.pick(e.clientX, e.clientY));
     }
+  }
+
+  /** The joint a scroll over `pick` turns: a joint marker, or a link frame's own (parent) joint. */
+  wheelJoint(pick) {
+    if (pick?.kind === 'joint') return this.draggableJoint(pick);
+    if (pick?.kind === 'frame' && pick.robot.model) {
+      const jn = pick.robot.model.parentJoint.get(pick.name);
+      return jn ? this.draggableJoint({ ...pick, kind: 'joint', name: jn }) : null;
+    }
+    return null;
+  }
+
+  /**
+   * Scroll over a joint (marker or its frame) to move it, in steps of 2° (Shift: 0.2°), or
+   * 1/50 of a prismatic joint's range (Shift: 1/500). Anywhere else the wheel zooms as usual.
+   */
+  handleWheel(e) {
+    if (e.target !== this.renderer.domElement || this.drag || e.ctrlKey || e.metaKey) return; // Ctrl+wheel = pinch zoom
+    const pick = this.pick(e.clientX, e.clientY);
+    const name = this.wheelJoint(pick);
+    if (!name) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const robot = pick.robot;
+    const j = robot.joints.get(name);
+    const { master, factor } = robot.resolveMimic(name);
+    if (!j || !master) return;
+    // Shift+wheel scrolls sideways in most browsers, so take whichever delta is set.
+    const raw = e.deltaY || e.deltaX;
+    const px = raw * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    const notches = Math.max(-5, Math.min(5, -px / 100)); // one wheel notch ~ 100 px; up = more
+    const fine = e.shiftKey ? 0.1 : 1;
+    let step;
+    if (j.data.type === 'prismatic') {
+      const { lower, upper } = j.data.limit || {};
+      step = Number.isFinite(lower) && Number.isFinite(upper) && upper > lower ? (upper - lower) / 50 : 0.01;
+    } else step = (2 * Math.PI) / 180;
+    const current = robot.values.get(master) ?? 0;
+
+    if (this.wheel?.robot !== robot || this.wheel?.joint !== name) {
+      this.endWheel();
+      this.wheel = { robot, joint: name };
+      robot.setActiveJoint(name);
+      this.onDragStart(robot, name);
+    }
+    clearTimeout(this.wheel.timer);
+    this.wheel.timer = setTimeout(() => this.endWheel(), 700);
+    this.onDragJoint(robot, master, current + (notches * step * fine) / factor);
+  }
+
+  endWheel() {
+    if (!this.wheel) return;
+    clearTimeout(this.wheel.timer);
+    const { robot, joint } = this.wheel;
+    this.wheel = null;
+    this.hoverDirty = true;
+    this.onDragEnd(robot, joint);
   }
 
   /**

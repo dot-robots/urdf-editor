@@ -46,7 +46,8 @@ const rows = (pairs) => `<dl class="tt-grid">${pairs.filter(Boolean).map(([k, v]
  * Tooltip HTML for a picked link / joint / frame.
  * @param {{kind, name, dragging?}} pick
  */
-export function describe(pick, robot, { degrees, manual, dragJoint, robotName = '', live = false, liveTopic = '' }) {
+export function describe(pick, robot, { degrees, manual, dragJoint, robotName = '', live = false, liveTopic = '', workspace = 'model' }) {
+  const inLive = workspace === 'live';
   const { model } = robot;
   robotTag = robotName ? `<div class="tt-robot">${esc(robotName)}${live ? ` <span class="tt-live">live · ${esc(liveTopic)}</span>` : ''}</div>` : '';
   const worldOf = (obj) => {
@@ -66,11 +67,11 @@ export function describe(pick, robot, { degrees, manual, dragJoint, robotName = 
     if (vis.length === 1) geom = geomSummary(vis[0].geometry);
     else if (vis.length > 1) geom = `${vis.length} visuals<br>${vis.slice(0, 4).map((v) => geomSummary(v.geometry)).join('<br>')}${vis.length > 4 ? '<br>…' : ''}`;
     const inertial = link.inertial;
-    const hint = live
-      ? 'Joints follow MQTT · click to edit · <kbd>T</kbd> trail'
+    const hint = inLive
+      ? `${live ? 'Joints follow MQTT · ' : ''}double-click to edit · <kbd>T</kbd> trail · <kbd>H</kbd> hide`
       : manual && dragJoint
-        ? `Drag to move <b>${esc(dragJoint)}</b> · Alt-drag to orbit · click to edit · <kbd>T</kbd> trail`
-        : 'Click to show in the editor · <kbd>T</kbd> trail';
+        ? `Drag to move <b>${esc(dragJoint)}</b> · Alt-drag to orbit · click to edit`
+        : 'Click to show in the editor';
     return (
       head('link', pick.name, pick.collision ? 'link · collision' : 'link') +
       rows([
@@ -105,8 +106,8 @@ export function describe(pick, robot, { degrees, manual, dragJoint, robotName = 
       ? [j.limit.effort !== null && `${j.limit.effort} ${units[0]}`, j.limit.velocity !== null && `${j.limit.velocity} ${units[1]}`].filter(Boolean).join(' · ')
       : null;
     let hint = 'Click to show in the editor';
-    if (movable && manual) hint = j.mimic ? `Drag to move (drives <b>${esc(j.mimic.joint)}</b>) · click to edit` : 'Drag to move · Alt-drag to orbit · click to edit';
-    if (movable && live) hint = 'Following MQTT joint states · click to edit';
+    if (movable && manual) hint = j.mimic ? `Drag or scroll to move (drives <b>${esc(j.mimic.joint)}</b>) · click to edit` : 'Drag or scroll to move (Shift: fine) · Alt-drag to orbit · click to edit';
+    if (inLive) hint = movable && live ? 'Following MQTT joint states · double-click to edit' : 'Double-click to edit';
     if (pick.dragging) hint = 'Dragging…';
     return (
       head('joint', pick.name, j.type) +
@@ -130,6 +131,7 @@ export function describe(pick, robot, { degrees, manual, dragJoint, robotName = 
   const pose = robot.poseOf(link.obj);
   const pj = model.parentJoint.get(pick.name);
   const parent = pj ? model.joints.get(pj).parent : null;
+  const scrolls = !inLive && manual && pj && MOVABLE_TYPES.has(model.joints.get(pj).type);
   return (
     head('frame', pick.name, 'frame') +
     rows([
@@ -139,7 +141,7 @@ export function describe(pick, robot, { degrees, manual, dragJoint, robotName = 
       placed && ['In world', `${vec(worldOf(link.obj))} m`],
       ['Root frame', esc(model.roots[0] || '')],
     ]) +
-    `<div class="tt-hint">Axes: <b style="color:#d03b3b">x</b> <b style="color:#2fa84f">y</b> <b style="color:#2f6fd0">z</b> · click to edit · <kbd>T</kbd> trail</div>`
+    `<div class="tt-hint">Axes: <b style="color:#d03b3b">x</b> <b style="color:#2fa84f">y</b> <b style="color:#2f6fd0">z</b> · ${inLive ? 'double-click to edit · <kbd>T</kbd> trail · <kbd>H</kbd> hide' : `${scrolls ? `scroll to move <b>${esc(pj)}</b> · ` : ''}click to edit`}</div>`
   );
 }
 

@@ -4,10 +4,23 @@ import { RobotView } from '../viewer/robot.js';
 import { MeshLibrary } from '../viewer/meshes.js';
 import { RateMeter } from '../mqtt/hub.js';
 import { parseJointState, parsePose, frameOf } from '../mqtt/messages.js';
+import { drawTag } from '../displays/apriltags.js';
+import { createFrameTriad } from '../viewer/markers.js';
 
 const rid = () => Math.random().toString(36).slice(2, 9);
 const LIVE_TIMEOUT_MS = 1500;
 const ONE = new THREE.Vector3(1, 1, 1);
+const TAG_SEEN_MS = 2000;
+
+/** An AprilTag carried by a robot: its ID, and where it sits on one of the robot's links. */
+export function normTag(t) {
+  const id = t?.id === '' || t?.id === null || t?.id === undefined ? null : Number(t.id);
+  const vec = (v) => (Array.isArray(v) && v.length === 3 ? v.map((x) => Number(x) || 0) : [0, 0, 0]);
+  return { id: Number.isInteger(id) && id >= 0 ? id : null, link: t?.link || '', xyz: vec(t?.xyz), rpy: vec(t?.rpy) };
+}
+
+const tagOffset = (tag) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(...tag.xyz), new THREE.Quaternion().setFromEuler(new THREE.Euler(tag.rpy[0], tag.rpy[1], tag.rpy[2], 'ZYX')), ONE);
 
 /**
  * The robots in the scene. Each entry:
@@ -29,6 +42,22 @@ export class RobotManager extends EventTarget {
     this.entries = [];
     this.activeId = null;
     this.valuesPending = new Set();
+    // 'model': only the active robot is shown, at the origin, with its manual joint values.
+    // 'live':  every robot at its place in the world, following MQTT.
+    this.workspace = 'model';
+  }
+
+  setWorkspace(ws) {
+    if (ws === this.workspace) return;
+    this.workspace = ws;
+    for (const e of this.entries) {
+      this.applyValues(e);
+      e._live = this.isLive(e);
+      this.applyPose(e);
+      if (e.view) this.queueValues(e);
+    }
+    this.syncViewer();
+    this.emit('list');
   }
 
   emit(type, detail) {
@@ -46,6 +75,7 @@ export class RobotManager extends EventTarget {
   setActive(id) {
     if (this.activeId === id) return;
     this.activeId = id;
+    if (this.workspace === 'model') this.syncViewer();
     this.emit('active', this.active);
     this.emit('list');
   }
@@ -80,6 +110,11 @@ export class RobotManager extends EventTarget {
       follow: def.follow ?? true,
       // Which link the position / pose topic describes ('' = child_frame_id of the message, else the root link).
       poseLink: def.poseLink || '',
+      // An AprilTag on the robot (ceiling camera): when it's seen, it places the robot.
+      tag: normTag(def.tag),
+      tagMarker: null, // the tag drawn on the robot, where the settings put it
+      tagMatrix: null, // the tag's world pose the robot was last placed by
+      placedByTag: false,
       poseLinkUsed: null,
       poseWarning: '',
       local: !!def.local, // opened from files in this browser: meshes don't survive a reload
@@ -96,7 +131,8 @@ export class RobotManager extends EventTarget {
       diskChanged: false,
       mtime: 0,
       meshLib: meshLib || new MeshLibrary(),
-      remembered: new Map(Object.entries(def.joints || {})),
+      remembered: new Map(Object.entries(def.joints || {})), // manual joint values (Model)
+      liveValues: null, // latest joint values from MQTT (Live)
       jointRate: new RateMeter(),
       poseRate: new RateMeter(),
       livePose: null,
@@ -173,14 +209,13 @@ export class RobotManager extends EventTarget {
     }
     e.parseError = null;
     if (!e.name) e.name = this.uniqueName(res.model.name, e.id);
-    const live = this.isLive(e);
     const view = new RobotView(res.model, e.meshLib, {
       display: this.settings.display,
-      respectLimits: this.settings.respectLimits && !live,
+      respectLimits: this.settings.respectLimits,
       onUpdate: () => e.view === view && this.emit('meshes', e),
     });
     view.entry = e;
-    for (const [n, v] of e.remembered) if (view.values.has(n)) view.setValue(n, v, { clamp: !live });
+    this.applyValues(e, view);
     const old = e.view;
     e.view = view;
     e.model = res.model;
@@ -237,18 +272,33 @@ export class RobotManager extends EventTarget {
   configure(e, patch) {
     if (patch.name !== undefined && patch.name !== e.name) e.name = this.uniqueName(patch.name, e.id);
     if (patch.topics) {
+      if (patch.topics.joints !== undefined && patch.topics.joints !== e.topics.joints) e.liveValues = null;
       e.topics = { ...e.topics, ...patch.topics };
       e.livePose = null;
       this.subscribe(e);
       this.applyPose(e);
     }
     if (patch.follow !== undefined) e.follow = patch.follow;
+    if (patch.topics || patch.follow !== undefined) {
+      this.applyValues(e);
+      this.jointsChanged(e);
+      this.queueValues(e);
+    }
     if (patch.poseLink !== undefined) {
       e.poseLink = patch.poseLink;
       this.applyPose(e);
     }
     if (patch.pose) {
       e.pose = { xyz: patch.pose.xyz || e.pose.xyz, rpy: patch.pose.rpy || e.pose.rpy };
+      this.applyPose(e);
+    }
+    if (patch.tag) {
+      e.tag = normTag({ ...e.tag, ...patch.tag });
+      e.tagMatrix = null;
+      if (e.tagHidden && e.tag.id === null) {
+        e.tagHidden = false;
+        this.syncViewer();
+      }
       this.applyPose(e);
     }
     this.emit('list');
@@ -264,8 +314,19 @@ export class RobotManager extends EventTarget {
   }
 
   syncViewer() {
-    for (const e of this.entries) e.group.visible = e.visible;
-    this.viewer.setRobots(this.entries.filter((e) => e.view && e.visible).map((e) => e.view));
+    const solo = this.workspace === 'model' ? this.active : null;
+    // In Live a robot also disappears with its tag, if the tag is set to disappear when not seen.
+    for (const e of this.entries) e.group.visible = solo ? e === solo : e.visible && !e.tagHidden;
+    this.viewer.setRobots(this.entries.filter((e) => e.view && e.group.visible).map((e) => e.view));
+  }
+
+  /** Put the right joint values on a view: the manual ones, or in Live the latest from MQTT. */
+  applyValues(e, view = e.view) {
+    if (!view) return;
+    const live = this.workspace === 'live' && e.follow && e.topics.joints && e.liveValues;
+    view.respectLimits = this.settings.respectLimits && !live;
+    for (const n of view.values.keys()) view.setValue(n, e.remembered.get(n) ?? 0); // untouched joints: 0, within limits
+    if (live) for (const [n, v] of e.liveValues) if (view.values.has(n)) view.setValue(n, v, { clamp: false });
   }
 
   /**
@@ -287,9 +348,32 @@ export class RobotManager extends EventTarget {
 
   /** Place the robot so that its pose link sits at the static or live pose. */
   applyPose(e) {
+    if (this.workspace === 'model') {
+      // Editing: the robot sits at the origin, whatever MQTT says.
+      e.group.position.set(0, 0, 0);
+      e.group.quaternion.identity();
+      e.group.updateMatrixWorld(true);
+      this.placeTagMarker(e);
+      return;
+    }
     const live = e.topics.pose && e.livePose;
     const m = new THREE.Matrix4();
     e.poseWarning = '';
+    const tag = e.tag.id !== null ? this.frames?.tag(e.tag.id) : null;
+    e.placedByTag = !!tag;
+    if (tag) {
+      // The tag is at link * offset: the robot goes where that puts the tag where the camera sees it.
+      e.tagMatrix = tag.matrix.clone();
+      m.copy(tag.matrix).multiply(tagOffset(e.tag).invert());
+      const link = this.tagLinkOf(e);
+      e.poseLinkUsed = link;
+      if (link && e.view && link !== e.view.model.roots[0]) m.multiply(e.view.linkMatrix(link).invert());
+      m.decompose(e.group.position, e.group.quaternion, new THREE.Vector3());
+      e.group.updateMatrixWorld(true);
+      this.placeTagMarker(e);
+      return;
+    }
+    e.tagMatrix = null;
     if (live) {
       m.compose(e.livePose.position, e.livePose.quaternion, ONE);
       // A pose given in another frame (not the fixed frame) is relative to that frame.
@@ -310,11 +394,124 @@ export class RobotManager extends EventTarget {
     if (link && e.view && link !== e.view.model.roots[0]) m.multiply(e.view.linkMatrix(link).invert());
     m.decompose(e.group.position, e.group.quaternion, new THREE.Vector3());
     e.group.updateMatrixWorld(true);
+    this.placeTagMarker(e);
   }
 
   /** Joint values changed: if the robot is placed by a link below a moving joint, re-place it. */
   jointsChanged(e) {
-    if (e.view && e.poseLinkUsed && e.poseLinkUsed !== e.view.model.roots[0]) this.applyPose(e);
+    const root = e.view?.model.roots[0];
+    if (e.view && e.poseLinkUsed && e.poseLinkUsed !== root) this.applyPose(e);
+    else if (e.tagMarker && this.tagLinkOf(e) !== root) this.placeTagMarker(e);
+  }
+
+  // ---- AprilTags on robots ---------------------------------------------------------------------
+
+  /** The link the robot's tag is on: the one in the settings, else the root link. */
+  tagLinkOf(e) {
+    const links = e.view?.links;
+    if (!links) return null;
+    return e.tag.link && links.has(e.tag.link) ? e.tag.link : e.view.model.roots[0];
+  }
+
+  /**
+   * Every frame (Live): re-place robots whose tag moved. The ceiling camera's tags are drawn by
+   * an AprilTags display; this only follows them.
+   */
+  followTags() {
+    if (this.workspace !== 'live' || !this.frames) return;
+    for (const e of this.entries) {
+      if (e.tag.id === null || !e.view) continue;
+      const tag = this.frames.tag(e.tag.id);
+      if (!tag ? e.placedByTag : !e.tagMatrix || !tag.matrix.equals(e.tagMatrix)) this.applyPose(e);
+      const seen = !!tag && performance.now() - tag.seen < TAG_SEEN_MS;
+      // The tag is set to disappear when it isn't seen: so does the robot.
+      const hidden = !!tag?.hidden;
+      if (hidden !== e.tagHidden) {
+        e.tagHidden = hidden;
+        this.syncViewer();
+      }
+      if (seen !== e.tagSeen || hidden !== e.tagWasHidden) {
+        e.tagSeen = seen;
+        e.tagWasHidden = hidden;
+        this.emit('list');
+      }
+    }
+  }
+
+  /** How the robot's tag is doing, for its badge: {level, text, title}, or null without a tag. */
+  tagStatus(e) {
+    if (e.tag.id === null) return null;
+    const id = e.tag.id;
+    if (this.workspace !== 'live') return { level: 'muted', text: `tag ${id}`, title: `Placed by AprilTag ${id} in Live` };
+    const tag = this.frames?.tag(id);
+    if (!tag) {
+      return {
+        level: 'warn',
+        text: `tag ${id}`,
+        title: this.frames?.hasTagSource()
+          ? `Waiting for the ceiling camera to see tag ${id}. Until then the position / pose topic places the robot.`
+          : `Tag ${id} needs an AprilTags display (Displays → Add display → AprilTags) reading the ceiling camera.`,
+      };
+    }
+    const age = performance.now() - tag.seen;
+    if (tag.hidden) {
+      return {
+        level: 'muted',
+        text: `tag ${id} · hidden`,
+        title: `Tag ${id} isn't seen, and it's set to disappear when it isn't (AprilTags display), so the robot is hidden until the camera sees it again`,
+      };
+    }
+    if (age < TAG_SEEN_MS) return { level: 'live', text: `tag ${id}`, title: `Placed by AprilTag ${id}, seen now` };
+    return { level: 'muted', text: `tag ${id} ${Math.round(age / 1000)} s`, title: `Tag ${id} not seen for ${Math.round(age / 1000)} s: the robot stays where it was last seen` };
+  }
+
+  /** Put tag id on one robot (or none): any other robot that had it lets go. */
+  assignTag(id, robotId) {
+    for (const e of this.entries) {
+      if (e.id !== robotId && e.tag.id === id) this.configure(e, { tag: { id: null } });
+    }
+    const e = robotId ? this.byId(robotId) : null;
+    if (e && e.tag.id !== id) this.configure(e, { tag: { id } });
+  }
+
+  /**
+   * The robot's tag drawn on it, where the settings say it is: to check the offset in Model, and
+   * in Live while the camera hasn't seen it (once it has, the AprilTags display draws the tag).
+   */
+  placeTagMarker(e) {
+    const want = e.view && e.tag.id !== null;
+    let mk = e.tagMarker;
+    if (mk && (!want || mk.view !== e.view || mk.id !== e.tag.id)) {
+      if (mk.view === e.view) mk.group.removeFromParent();
+      mk.texture.dispose();
+      mk.front.geometry.dispose();
+      for (const o of [mk.front, mk.back]) o.material.dispose();
+      e.tagMarker = mk = null;
+    }
+    if (!want) return;
+    if (!mk) {
+      const group = new THREE.Group();
+      group.matrixAutoUpdate = false;
+      const texture = drawTag('tag36h11', e.tag.id);
+      const plane = new THREE.PlaneGeometry(1, 1);
+      const front = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, transparent: true, opacity: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));
+      const back = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ color: 0x8c8c8c, side: THREE.BackSide, transparent: true, opacity: 0.9 }));
+      const graphic = new THREE.Group();
+      graphic.add(front, back);
+      graphic.renderOrder = 2;
+      const triad = createFrameTriad();
+      group.add(graphic, triad);
+      group.traverse((o) => (o.raycast = () => {})); // not part of the robot for hover / clicks
+      e.view.root.add(group);
+      mk = e.tagMarker = { group, graphic, triad, front, back, texture, view: e.view, id: e.tag.id };
+    }
+    const link = this.tagLinkOf(e);
+    mk.group.matrix.copy(e.view.linkMatrix(link)).multiply(tagOffset(e.tag));
+    mk.group.matrixWorldNeedsUpdate = true;
+    const size = this.frames?.tagSize(e.tag.id) || 0.1;
+    mk.graphic.scale.set((size * 10) / 8, (size * 10) / 8, 1);
+    mk.triad.scale.setScalar(Math.max(0.03, size * 0.8));
+    mk.group.visible = this.workspace === 'model' || !e.placedByTag;
   }
 
   // ---- MQTT ------------------------------------------------------------------------------------------
@@ -326,21 +523,26 @@ export class RobotManager extends EventTarget {
     if (e.topics.pose) e.unsub.push(this.hub.subscribe(e.topics.pose, (m) => this.onPose(e, m)));
   }
 
-  /** Joint values are coming from MQTT right now (manual control is paused). */
-  isLive(e) {
+  /** Joint states are arriving on the robot's topic (whichever workspace is open). */
+  streaming(e) {
     return !!(e.follow && e.topics.joints && e.jointRate.age < LIVE_TIMEOUT_MS);
+  }
+
+  /** The robot is moving with MQTT joint states right now (Live workspace only). */
+  isLive(e) {
+    return this.workspace === 'live' && this.streaming(e);
   }
 
   onJoints(e, msg) {
     const wasLive = this.isLive(e);
     e.jointRate.tick();
-    if (!e.follow || !e.view) return;
+    if (!e.follow) return;
     const values = parseJointState(msg.json);
-    for (const [n, v] of values) {
-      if (!e.view.values.has(n)) continue;
-      e.view.setValue(n, v, { clamp: false });
-      e.remembered.set(n, v);
-    }
+    e.liveValues ??= new Map();
+    for (const [n, v] of values) e.liveValues.set(n, v);
+    // While editing, keep the latest values for when Live opens, but don't move the robot.
+    if (this.workspace !== 'live' || !e.view) return;
+    for (const [n, v] of values) if (e.view.values.has(n)) e.view.setValue(n, v, { clamp: false });
     if (!wasLive) {
       e.view.respectLimits = false;
       this.emit('list');
@@ -380,12 +582,8 @@ export class RobotManager extends EventTarget {
     for (const e of this.entries) {
       const live = this.isLive(e);
       if (live !== e._live) {
-        e._live = live;
+        e._live = live; // a stream stopped: the robot stays where the last message put it
         changed = true;
-        if (!live && e.view) {
-          e.view.setRespectLimits(this.settings.respectLimits);
-          for (const [n, v] of e.view.values) e.remembered.set(n, v);
-        }
       }
     }
     if (changed) this.emit('list');
@@ -399,7 +597,7 @@ export class RobotManager extends EventTarget {
 
   setRespectLimits(on) {
     for (const e of this.entries) {
-      if (!e.view || this.isLive(e)) continue;
+      if (!e.view || this.workspace !== 'model') continue; // Live re-applies it when switching
       e.view.setRespectLimits(on);
       for (const [n, v] of e.view.values) e.remembered.set(n, v);
     }
@@ -415,6 +613,7 @@ export class RobotManager extends EventTarget {
       topics: e.topics,
       follow: e.follow,
       poseLink: e.poseLink || undefined,
+      tag: e.tag.id !== null || e.tag.link || e.tag.xyz.some(Boolean) || e.tag.rpy.some(Boolean) ? e.tag : undefined,
     }));
   }
 }

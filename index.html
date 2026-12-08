@@ -6,11 +6,13 @@
     <title>Dot Robots · URDF Viewer</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script>
-      // Apply the saved theme before first paint (no white flash in dark mode).
+      // Apply the saved theme and workspace before first paint (no flash).
       try {
-        const t = JSON.parse(localStorage.getItem('dot-viewer:settings') || '{}').theme;
-        const dark = t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches);
+        const s = JSON.parse(localStorage.getItem('dot-viewer:settings') || '{}');
+        const dark = s.theme === 'dark' || (!s.theme && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        const h = location.hash.slice(1);
+        document.documentElement.dataset.ws = h === 'live' || h === 'model' ? h : s.workspace === 'live' ? 'live' : 'model';
       } catch {}
     </script>
   </head>
@@ -21,12 +23,16 @@
         <span class="brand-divider"></span>
         <span class="brand-sub">robot viewer</span>
       </div>
-      <button class="robot-chip" id="robotChip" title="The robot being edited · click to see all robots">
+      <div class="segmented ws-switch" id="wsSeg" role="tablist" aria-label="Workspace">
+        <button role="tab" data-ws="model" title="Edit a robot's URDF (M)">Model</button>
+        <button role="tab" data-ws="live" title="Every robot in the world, with live MQTT data (L)"><span class="state-dot" id="wsLiveDot"></span>Live</button>
+      </div>
+      <button class="robot-chip" id="robotChip" data-only="model" title="The robot you're editing">
         <span class="robot-chip-dot"></span><span id="robotName">no robot</span>
       </button>
       <div class="spacer"></div>
 
-      <div class="menu mqtt-menu" id="mqttMenu">
+      <div class="menu mqtt-menu" id="mqttMenu" data-only="live">
         <button class="btn mqtt-btn" id="mqttBtn" aria-haspopup="true" title="MQTT connection">
           <span class="state-dot" id="mqttDot"></span><span id="mqttLabel">MQTT</span><span class="caret"></span>
         </button>
@@ -74,7 +80,7 @@
           <button role="menuitem" data-action="open-folder">
             <strong>Robot package folder…</strong><small>resolves package:// meshes automatically</small>
           </button>
-          <button role="menuitem" data-action="add-meshes">
+          <button role="menuitem" data-action="add-meshes" data-only="model">
             <strong>Add mesh files…</strong><small>for the robot in the editor</small>
           </button>
           <div class="menu-sep">Samples</div>
@@ -86,7 +92,7 @@
         <svg class="icon-moon" viewBox="0 0 16 16" width="17" height="17"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
         <svg class="icon-sun" viewBox="0 0 16 16" width="17" height="17"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3 3l1.1 1.1M11.9 11.9 13 13M3 13l1.1-1.1M11.9 4.1 13 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
       </button>
-      <button class="btn btn-primary" id="downloadBtn" title="Download the URDF in the editor">Download</button>
+      <button class="btn btn-primary" id="downloadBtn" data-only="model" title="Download the URDF in the editor">Download</button>
     </header>
 
     <main class="layout" id="layout">
@@ -121,6 +127,9 @@
         <div class="overlays" id="overlays"></div>
         <div class="hud-hint" id="hudHint"></div>
         <div class="empty-scene" id="emptyScene" hidden>
+          <button class="icon-btn empty-close" id="emptyClose" title="Close" aria-label="Close">
+            <svg viewBox="0 0 16 16" width="14" height="14"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
           <div class="drop-dot"></div>
           <strong>No robots yet</strong>
           <span>Add a robot from a URDF path, files, or a sample.</span>
@@ -137,9 +146,9 @@
 
       <aside class="side-panel" id="sidePanel">
         <nav class="tabs" id="tabs" role="tablist">
-          <button role="tab" data-tab="robots">Robots <span class="tab-count" id="robotCount"></span></button>
-          <button role="tab" data-tab="joints">Joints</button>
-          <button role="tab" data-tab="displays">Displays <span class="tab-count" id="displayCount"></span></button>
+          <button role="tab" data-tab="robots" data-only="live">Robots <span class="tab-count" id="robotCount"></span></button>
+          <button role="tab" data-tab="joints" data-only="model">Joints</button>
+          <button role="tab" data-tab="displays" data-only="live">Displays <span class="tab-count" id="displayCount"></span></button>
           <button role="tab" data-tab="view">View</button>
         </nav>
 
@@ -190,7 +199,7 @@
               <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
               Add display
             </button>
-            <div class="menu-pop up" id="addDisplayMenu" role="menu"></div>
+            <div class="menu-pop float" id="addDisplayMenu" role="menu"></div>
           </div>
           <p class="panel-note">Displays draw sensor data from MQTT topics. Tip: hover a robot part and press <kbd>T</kbd> to add a trail for it.</p>
           <label class="field fixed-frames">
@@ -205,7 +214,7 @@
           <div class="toggle-grid">
             <label class="toggle"><input type="checkbox" id="showLinks" /><span class="switch"></span><span class="toggle-text">Links<small>visual meshes</small></span></label>
             <label class="toggle"><input type="checkbox" id="showJoints" /><span class="switch"></span><span class="toggle-text">Joints<small>origins &amp; axes</small></span></label>
-            <label class="toggle"><input type="checkbox" id="showFrames" /><span class="switch"></span><span class="toggle-text">Frames<small>link TF axes</small></span></label>
+            <label class="toggle"><input type="checkbox" id="showFrames" /><span class="switch"></span><span class="toggle-text">Frames<small><span data-only="live">world &amp; </span>link axes</small></span></label>
             <label class="toggle"><input type="checkbox" id="showLimits" /><span class="switch"></span><span class="toggle-text">Limits<small>position &amp; range</small></span></label>
             <label class="toggle"><input type="checkbox" id="showCollision" /><span class="switch"></span><span class="toggle-text">Collision<small>collision shapes</small></span></label>
             <label class="toggle"><input type="checkbox" id="showNames" /><span class="switch"></span><span class="toggle-text">Names<small>3D labels</small></span></label>

@@ -1,7 +1,9 @@
+import * as THREE from 'three';
 import { rid } from './base.js';
 import { LaserScanDisplay, PointCloudDisplay, MapDisplay, RangeDisplay, ImuDisplay } from './sensors.js';
 import { PoseDisplay, PathDisplay, AxesDisplay, TrailDisplay, MarkerDisplay } from './shapes.js';
 import { ImageDisplay, ValueDisplay } from './overlays.js';
+import { AprilTagDisplay } from './apriltags.js';
 
 export const DISPLAY_TYPES = [
   LaserScanDisplay,
@@ -16,6 +18,7 @@ export const DISPLAY_TYPES = [
   ImuDisplay,
   AxesDisplay,
   ValueDisplay,
+  AprilTagDisplay,
 ];
 const BY_TYPE = new Map(DISPLAY_TYPES.map((t) => [t.type, t]));
 
@@ -26,8 +29,27 @@ const BY_TYPE = new Map(DISPLAY_TYPES.map((t) => [t.type, t]));
 export class DisplayManager extends EventTarget {
   constructor(ctx) {
     super();
-    this.ctx = ctx;
+    // All display objects live in one layer, so the Model workspace can hide them at once.
+    this.layer = new THREE.Group();
+    this.layer.name = 'displays';
+    ctx.world.add(this.layer);
+    this.paused = false;
+    this.ctx = {
+      ...ctx,
+      world: this.layer,
+      paused: () => this.paused,
+      requestSave: () => this.emit('save'), // a display changed its own config (e.g. locked a pose)
+      framesChanged: () => this.emit('frames'), // a display's frame names changed
+    };
     this.items = [];
+  }
+
+  /** Paused (Model workspace): hidden, not animated, and incoming data is held instead of drawn. */
+  setPaused(paused) {
+    if (paused === this.paused) return;
+    this.paused = paused;
+    this.layer.visible = !paused;
+    if (!paused) for (const d of this.items) d.resume();
   }
 
   emit(type) {
@@ -87,6 +109,7 @@ export class DisplayManager extends EventTarget {
   }
 
   tick(now) {
+    if (this.paused) return;
     for (const d of this.items) {
       if (!d.cfg.visible) continue;
       try {
