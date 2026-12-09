@@ -124,7 +124,7 @@ Simpler forms are accepted too:
 | Range | display | `sensor_msgs/Range` |
 | IMU | display | `sensor_msgs/Imu` |
 | Value | display | any JSON; pick a field like `voltage` or `ranges[0]` |
-| AprilTags | display | from the Owl's `ceiling_camera.py`: `{"header": {"frame_id": "world"}, "camera": {"frame_id", "pose", "covariance"}, "tags": [{"id": 3, "size": 0.1, "pose": …, "covariance": [36 numbers], "error": {"xy", "z", "yaw"}}]}`. Poses in another frame the scene has (a robot's camera link, say) work too, and so does `apriltag_ros`'s `PoseWithCovariance`. |
+| AprilTags | display | from Spotter's `ceiling_camera.py`: `{"header": {"frame_id": "world"}, "camera": {"frame_id", "pose", "covariance"}, "tags": [{"id": 3, "size": 0.1, "pose": …, "covariance": [36 numbers], "error": {"xy", "z", "yaw"}}]}`. Poses in another frame the scene has (a robot's camera link, say) work too, and so does `apriltag_ros`'s `PoseWithCovariance`. |
 
 **Frames:** nothing assumes ROS names like `base_link`; links can be called anything.
 - Data is drawn in `header.frame_id`, or in the frame set on the display.
@@ -170,7 +170,7 @@ while True:
 Both take `--host` / `--port` / `--topic`. Replace the simulated values with your sensor or
 odometry.
 
-The ceiling camera's program (the Owl) is in [dot-robots/owl](https://github.com/dot-robots/owl): see [AprilTags](#apriltags-a-camera-on-the-ceiling).
+The ceiling camera's program (Spotter) is in [dot-robots/spotter](https://github.com/dot-robots/spotter): see [AprilTags](#apriltags-a-camera-on-the-ceiling).
 
 ## Displays
 
@@ -202,13 +202,13 @@ viewer only draws them, and moves each robot to where its tag is.
 1. **Print tags** from the tag36h11 family ([images](https://github.com/AprilRobotics/apriltag-imgs/tree/master/tag36h11)).
    Measure the black square of each printout, in metres. Tape a big one (15–20 cm) to the
    floor where you want the world origin. Stick small ones flat on top of the robots.
-2. **On the Pi**, install the [Owl](https://github.com/dot-robots/owl):
+2. **On the Pi**, install [Spotter](https://github.com/dot-robots/spotter):
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/dot-robots/owl/main/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/dot-robots/spotter/main/install.sh | bash
    ```
    It sets up the camera program, an MQTT broker on the Pi (WebSockets on 9001 for the viewer)
    and a service that starts at boot. Point the viewer at the Pi's broker. Options such as
-   `--tag-size 0.10 --size 0=0.20` go in `/etc/default/owl`. No camera yet? The Owl's
+   `--tag-size 0.10 --size 0=0.20` go in `/etc/default/spotter`. No camera yet? Spotter's
    `ceiling_camera.py --simulate` publishes a pretend ceiling camera, a floor tag, a robot
    driving a circle and a tag by a dock.
 3. **In the viewer:** Live → Displays → **Add display → AprilTags**, topic `ceiling_cam/tags`.
