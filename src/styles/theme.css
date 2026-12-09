@@ -1,0 +1,45 @@
+/* Dot Robots theme: palette #FFFFFF, #E6E6E6, #C73737, #000000; font Manjari.
+   Colours and sizes as variables, light and dark. Everything else uses these. */
+:root {
+  --white: #ffffff;
+  --gray: #e6e6e6;
+  --red: #c73737;
+  --black: #000000;
+
+  --ink: #000000;
+  --ink-2: #4a4a4a;
+  --ink-3: #8c8c8c;
+  --line: var(--gray);
+  --surface: var(--white);
+  --surface-2: #f6f6f6;
+  --red-soft: rgba(199, 55, 55, 0.1);
+  --red-mid: rgba(199, 55, 55, 0.22);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.05);
+  --radius: 14px;
+  --font: 'Manjari', system-ui, sans-serif;
+  --mono: ui-monospace, 'JetBrains Mono', 'Fira Code', 'DejaVu Sans Mono', Menlo, monospace;
+  --editor-w: 520px;
+  --side-w: 320px;
+}
+:root { --scene-bg: #f4f4f4; --ok: #2fa84f; --amber: #e0a100; }
+
+@media (max-width: 1100px) {
+  :root { --editor-w: 380px; --side-w: 280px; }
+}
+
+/* Dark mode: the same names, other values. */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --white: #1b1b1b;   /* surfaces */
+  --black: #f1f1f1;   /* strong ink, borders of buttons */
+  --gray: #303030;    /* lines */
+  --ink: #f1f1f1;
+  --ink-2: #c3c3c3;
+  --ink-3: #8b8b8b;
+  --surface-2: #121212;
+  --red: #d94848;
+  --red-soft: rgba(230, 80, 80, 0.14);
+  --red-mid: rgba(230, 80, 80, 0.32);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
+  --scene-bg: #191919;
+}

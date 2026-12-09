@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
-import { Display, F } from './base.js';
-import { parsePose, frameOf } from '../mqtt/messages.js';
-import { createFrameTriad, disposeTree } from '../viewer/markers.js';
-import { renderForm } from '../ui/form.js';
-import { openCalibration, lensSummary } from '../ui/calibrate.js';
+import { Display, F } from '../displays/base.js';
+import { parsePose, frameOf } from '../../mqtt/messages.js';
+import { createFrameTriad, disposeTree } from '../../viewer/markers.js';
+import { renderForm } from '../../app/form.js';
+import { openCalibration, lensSummary } from './calibrate.js';
 import { TAG36H11 } from './tag36h11.js';
 
 const ONE = new THREE.Vector3(1, 1, 1);
@@ -383,7 +383,7 @@ export class AprilTagDisplay extends Display {
     {
       ...F.topic,
       placeholder: 'e.g. ceiling_cam/tags',
-      help: 'From ceiling_camera.py on the Pi (in ceiling_camera/): the camera and the tags it sees, already in the world frame.',
+      help: "From Spotter, the ceiling camera's Pi: the camera and the tags it sees, already in the world frame.",
     },
     { type: 'heading', label: 'Camera frame' },
     { key: 'cameraName', label: 'Frame name', type: 'text', placeholder: 'from the Pi, e.g. ceiling_cam' },

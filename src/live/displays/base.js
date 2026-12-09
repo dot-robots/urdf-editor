@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { RateMeter } from '../mqtt/hub.js';
-import { frameOf } from '../mqtt/messages.js';
+import { RateMeter } from '../../mqtt/hub.js';
+import { frameOf } from '../../mqtt/messages.js';
 
 export const rid = () => Math.random().toString(36).slice(2, 9);
 

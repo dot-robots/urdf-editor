@@ -1,6 +1,6 @@
 import { Display, F } from './base.js';
-import { decodeImage, getPath } from '../mqtt/messages.js';
-import { RateMeter } from '../mqtt/hub.js';
+import { decodeImage, getPath } from '../../mqtt/messages.js';
+import { RateMeter } from '../../mqtt/hub.js';
 
 /** A small card floating over the 3D view (camera image, values). */
 class OverlayDisplay extends Display {

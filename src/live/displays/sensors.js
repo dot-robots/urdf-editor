@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Display, Batches, F, turbo } from './base.js';
-import { parseLaserScan, parsePointCloud, parseOccupancyGrid, quat, vec3 } from '../mqtt/messages.js';
-import { createFrameTriad } from '../viewer/markers.js';
+import { parseLaserScan, parsePointCloud, parseOccupancyGrid, quat, vec3 } from '../../mqtt/messages.js';
+import { createFrameTriad } from '../../viewer/markers.js';
 
 const hexToRgb = (hex) => {
   const c = new THREE.Color(hex);

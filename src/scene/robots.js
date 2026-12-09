@@ -4,7 +4,7 @@ import { RobotView } from '../viewer/robot.js';
 import { MeshLibrary } from '../viewer/meshes.js';
 import { RateMeter } from '../mqtt/hub.js';
 import { parseJointState, parsePose, frameOf } from '../mqtt/messages.js';
-import { drawTag } from '../displays/apriltags.js';
+import { drawTag } from '../live/apriltags/display.js';
 import { createFrameTriad } from '../viewer/markers.js';
 
 const rid = () => Math.random().toString(36).slice(2, 9);

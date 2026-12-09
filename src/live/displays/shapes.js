@@ -5,8 +5,8 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { Display, F, disposeObject } from './base.js';
-import { parsePose, parsePath, vec3, colorOf, frameOf } from '../mqtt/messages.js';
-import { createFrameTriad } from '../viewer/markers.js';
+import { parsePose, parsePath, vec3, colorOf, frameOf } from '../../mqtt/messages.js';
+import { createFrameTriad } from '../../viewer/markers.js';
 
 const lineMaterial = (color, width, extra = {}) => new LineMaterial({ color: new THREE.Color(color), linewidth: width, worldUnits: false, ...extra });
 
