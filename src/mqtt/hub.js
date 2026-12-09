@@ -61,6 +61,10 @@ export class MqttHub extends EventTarget {
     this.url = '';
     this.seen = new Map(); // topic -> { count, last, bytes } (only while discovering)
     this.discovering = 0;
+    // The broker sends a topic's retained message (Spotter's settings, say) once, when the topic
+    // is first subscribed to. Kept here, with the topic's later messages, for whoever subscribes
+    // to it after that: a second display on the same topic.
+    this.retained = new Map(); // topic -> Message
   }
 
   setState(state, error = this.error) {
@@ -71,6 +75,7 @@ export class MqttHub extends EventTarget {
 
   connect(url, { username, password } = {}) {
     this.disconnect();
+    this.retained.clear(); // maybe another broker
     this.url = url;
     this.auth = { username: username || '', password: password || '' }; // Spotter's video uses the password as its key
     this.error = '';
@@ -102,7 +107,7 @@ export class MqttHub extends EventTarget {
       if (this.client === client && this.state === 'connected') this.setState('connecting');
     });
     client.on('error', (err) => this.client === client && this.setState('error', err.message || String(err)));
-    client.on('message', (topic, payload) => this.dispatch(topic, payload));
+    client.on('message', (topic, payload, packet) => this.dispatch(topic, payload, packet?.retain));
   }
 
   disconnect() {
@@ -121,12 +126,28 @@ export class MqttHub extends EventTarget {
     filter = (filter || '').trim();
     if (!filter) return () => {};
     let set = this.subs.get(filter);
+    const late = !!set; // the broker won't send this filter's retained messages again
     if (!set) {
       set = new Set();
       this.subs.set(filter, set);
       if (this.client?.connected) this.client.subscribe(filter, { qos: 0 });
     }
     set.add(cb);
+    if (late) {
+      const msgs = [...this.retained.values()].filter((m) => topicMatches(filter, m.topic));
+      // Soon, not now: the caller may still be setting itself up.
+      if (msgs.length)
+        setTimeout(() => {
+          for (const m of msgs) {
+            if (!set.has(cb)) return;
+            try {
+              cb(m);
+            } catch (err) {
+              console.error(`MQTT handler for "${filter}" failed:`, err);
+            }
+          }
+        }, 0);
+    }
     return () => {
       set.delete(cb);
       if (!set.size && this.subs.get(filter) === set) {
@@ -142,9 +163,13 @@ export class MqttHub extends EventTarget {
     return true;
   }
 
-  dispatch(topic, payload) {
+  dispatch(topic, payload, retain = false) {
     const bytes = payload instanceof Uint8Array ? payload : new Uint8Array(payload);
     const msg = new Message(topic, bytes);
+    if (retain || this.retained.has(topic)) {
+      if (bytes.length) this.retained.set(topic, msg);
+      else this.retained.delete(topic); // an empty retained message clears it
+    }
     if (this.discovering) {
       const s = this.seen.get(topic) || { count: 0, last: 0, bytes: 0, times: [] };
       s.count++;
