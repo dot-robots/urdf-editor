@@ -79,6 +79,7 @@ export class MqttHub extends EventTarget {
     this.url = url;
     this.auth = { username: username || '', password: password || '' }; // Spotter's video uses the password as its key
     this.error = '';
+    this.attempts = 1;
     this.setState('connecting', '');
     let client;
     try {
@@ -99,14 +100,24 @@ export class MqttHub extends EventTarget {
     this.client = client;
     client.on('connect', () => {
       if (this.client !== client) return;
+      this.attempts = 0;
       this.setState('connected', '');
       for (const f of this.subs.keys()) client.subscribe(f, { qos: 0 });
     });
-    client.on('reconnect', () => this.client === client && this.setState('connecting'));
+    client.on('reconnect', () => {
+      if (this.client !== client) return;
+      this.attempts++;
+      this.setState('connecting');
+    });
     client.on('close', () => {
       if (this.client === client && this.state === 'connected') this.setState('connecting');
     });
-    client.on('error', (err) => this.client === client && this.setState('error', err.message || String(err)));
+    client.on('error', (err) => {
+      if (this.client !== client) return;
+      const msg = err.message || String(err);
+      // Spotter's refusal for a device the teacher turned away (MQTT 3.1.1: "identifier rejected").
+      this.setState('error', /identifier rejected/i.test(msg) ? 'the teacher turned this device away from Spotter' : msg);
+    });
     client.on('message', (topic, payload, packet) => this.dispatch(topic, payload, packet?.retain));
   }
 

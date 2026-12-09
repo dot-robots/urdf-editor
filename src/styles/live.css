@@ -46,6 +46,19 @@
 .mqtt-status.connected { color: #1d7a37; }
 .mqtt-status.error { color: var(--red); }
 .mqtt-topics { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.mqtt-devices { display: flex; align-items: center; gap: 8px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 12.5px; color: var(--ink-2); }
+.mqtt-btn #mqttWaiting { margin-left: -2px; }
+
+/* Spotter: devices waiting for the teacher's OK (live/devices.js) */
+.dev-dialog { width: min(560px, 94vw); max-height: 90vh; overflow: auto; }
+.dev-list { display: flex; flex-direction: column; gap: 6px; }
+.dev-row { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 8px 8px 12px; }
+.dev-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dev-what b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-what small { color: var(--ink-3); font-size: 12px; overflow-wrap: anywhere; }
+.dev-known { margin-top: 14px; }
+.dev-known summary { cursor: pointer; font-weight: 700; margin-bottom: 8px; }
+.dev-mode { margin: 12px 0 0; font-weight: 400; }
 .mqtt-topics-head { display: flex; align-items: center; margin-bottom: 6px; }
 .mqtt-topic-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .menu-pop .topic-row {

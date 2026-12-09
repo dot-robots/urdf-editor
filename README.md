@@ -211,7 +211,11 @@ viewer only draws them, and moves each robot to where its tag is.
    It sets up the camera program, an MQTT broker on the Pi (WebSockets on 9001 for the viewer),
    live video and a service that starts at boot, and prints the logins (`sudo spotter` shows them
    again). Point the viewer at the Pi's broker, `ws://spotter.local:9001`, logged in as
-   `teacher` (to change Spotter's settings and calibrate) or `student`. Options such as
+   `teacher` (to change Spotter's settings and calibrate) or `student`. Logged in as `teacher`,
+   the viewer also asks you about new devices: the first time a robot or laptop logs in with the
+   class password, a dialog (*A device wants to join Spotter*) offers **Let in** or **Turn away**,
+   and **Devices…** in the MQTT menu lists the answers (Forget one to be asked again) and turns
+   asking off. Options such as
    `--tag-size 0.10 --size 0=0.20` go in `/etc/default/spotter`. No camera yet? Spotter's
    `ceiling_camera.py --simulate` publishes a pretend ceiling camera, a floor tag, a robot
    driving a circle and a tag by a dock.
@@ -366,6 +370,7 @@ src/
   live/                 the Live workspace
     index.js              MQTT connection, the Robots and Displays tabs, world frames
     panels.js             the robot and display lists
+    devices.js            Spotter asking the teacher about new devices (dialog, Devices…)
     displays/             sensor displays (scan, cloud, map, image, value, trail, markers, …)
     apriltags/            the AprilTags display and the lens calibration dialog (for Spotter)
   styles/               theme.css (colours, light and dark), base.css, model.css, live.css, apriltags.css

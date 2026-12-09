@@ -3,6 +3,7 @@
 import { $, esc } from '../app/dom.js';
 import { STORE } from '../app/settings.js';
 import { RobotsPanel, DisplaysPanel } from './panels.js';
+import { SpotterDevices } from './devices.js';
 
 /**
  * app: the shared objects (settings, viewer, robots, frames, displays, hub, backend, toast, state,
@@ -101,6 +102,8 @@ export function createLive(app) {
 
   function setupMqtt() {
     const auth = loadAuth();
+    // Spotter asks the teacher about new devices: shown when logged in to Spotter as teacher.
+    new SpotterDevices({ hub, toast, row: $('mqttDevices'), button: $('mqttDevicesBtn'), text: $('mqttDevicesText'), badge: $('mqttWaiting') });
     $('mqttUser').value = auth.username || '';
     $('mqttPass').value = auth.password || '';
 
@@ -116,7 +119,9 @@ export function createLive(app) {
         /* invalid URL */
       }
       $('mqttLabel').textContent = s === 'connected' ? `MQTT · ${host}` : s === 'connecting' ? 'MQTT · connecting…' : 'MQTT';
-      $('mqttStatus').textContent = { connected: `Connected to ${host}`, connecting: `Connecting to ${host}…`, error: `Error: ${hub.error}`, disconnected: 'Not connected' }[s];
+      // (A Spotter holds a new device's login while it asks the teacher.)
+      const stillTrying = hub.attempts > 1 ? ' Still trying: is the address right? (A Spotter asks the teacher before a new device joins.)' : '';
+      $('mqttStatus').textContent = { connected: `Connected to ${host}`, connecting: `Connecting to ${host}…${stillTrying}`, error: `Error: ${hub.error}`, disconnected: 'Not connected' }[s];
       $('mqttStatus').className = `mqtt-status ${s}`;
       $('mqttConnect').textContent = s === 'disconnected' || s === 'error' ? 'Connect' : 'Disconnect';
       $('mqttScan').disabled = s !== 'connected';

@@ -34,7 +34,7 @@
 
       <div class="menu mqtt-menu" id="mqttMenu" data-only="live">
         <button class="btn mqtt-btn" id="mqttBtn" aria-haspopup="true" title="MQTT connection">
-          <span class="state-dot" id="mqttDot"></span><span id="mqttLabel">MQTT</span><span class="caret"></span>
+          <span class="state-dot" id="mqttDot"></span><span id="mqttLabel">MQTT</span><span class="badge badge--warn" id="mqttWaiting" hidden></span><span class="caret"></span>
         </button>
         <div class="menu-pop mqtt-pop" id="mqttPop">
           <h4>MQTT broker</h4>
@@ -56,6 +56,11 @@
             <span class="mqtt-status" id="mqttStatus"></span>
             <div class="spacer"></div>
             <button class="btn btn-primary small" id="mqttConnect">Connect</button>
+          </div>
+          <div class="mqtt-devices" id="mqttDevices" hidden>
+            <span id="mqttDevicesText"></span>
+            <div class="spacer"></div>
+            <button class="btn small" id="mqttDevicesBtn" title="The devices Spotter has asked you about">Devices…</button>
           </div>
           <div class="mqtt-topics">
             <div class="mqtt-topics-head">

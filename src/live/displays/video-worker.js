@@ -58,9 +58,9 @@ async function play(url, id) {
   current = { id, ctrl };
   const live = () => current?.ctrl === ctrl;
   let stall = 0;
-  const watchdog = () => {
+  const watchdog = (ms = 5000) => {
     clearTimeout(stall);
-    stall = setTimeout(() => ctrl.abort(new Error('the video stopped')), 5000);
+    stall = setTimeout(() => ctrl.abort(new Error('the video stopped')), ms);
   };
   // Decoding is async: keep only the newest frame while one is being decoded.
   let pending = null;
@@ -91,10 +91,20 @@ async function play(url, id) {
   };
 
   let error = null;
-  watchdog();
+  watchdog(30000); // Spotter holds a new device's first request up to 25 s while it asks the teacher
   try {
     const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
-    if (res.status === 403) throw new Error('the video wants the class password: log in to MQTT as student or teacher');
+    watchdog();
+    if (res.status === 403) {
+      const device = res.headers.get('X-Spotter-Device'); // Spotter: the teacher's answer about this device
+      throw new Error(
+        device === 'turned-away'
+          ? 'the teacher turned this device away from Spotter'
+          : device === 'waiting'
+            ? 'waiting for the teacher to let this device in'
+            : 'the video wants the class password: log in to MQTT as student or teacher',
+      );
+    }
     if (!res.ok) throw new Error(`the video answered ${res.status}`);
     const boundary = /boundary="?([^";]+)"?/i.exec(res.headers.get('content-type') || '')?.[1];
     for await (const jpeg of mjpegFrames(res.body.getReader(), boundary)) {
