@@ -119,6 +119,7 @@ Simpler forms are accepted too:
 | Point cloud | display | `sensor_msgs/PointCloud2` (base64 `data`, `x/y/z` + optional `rgb`/`intensity`), `{"points": [[x,y,z], …], "colors": […]}`, or raw little-endian float32 xyz bytes |
 | Map | display | `nav_msgs/OccupancyGrid` (`data` as an array or base64 int8) |
 | Camera | display | raw JPEG/PNG bytes, `sensor_msgs/CompressedImage` (base64), raw `sensor_msgs/Image` (`rgb8`, `bgr8`, `rgba8`, `mono8`) |
+| Video stream | display | not MQTT: an MJPEG stream over HTTP. Spotter's settings topic (`ceiling_cam/config`) says where its video is, or give any MJPEG URL |
 | Path / polygon | display | `nav_msgs/Path`, `geometry_msgs/PolygonStamped`, `{"points": [[x,y,z], …]}` |
 | Markers | display | `visualization_msgs/Marker` / `MarkerArray` (arrow, cube, sphere, cylinder, line strip/list, cube/sphere list, points, text, triangle list) |
 | Range | display | `sensor_msgs/Range` |
@@ -180,6 +181,7 @@ The ceiling camera's program (Spotter) is in [dot-robots/spotter](https://github
 | Point cloud | colour by RGB / height / intensity / flat, point size, decay time |
 | Map | map / costmap / raw colours, alpha, height |
 | Camera image | width (shown as a card over the 3D view) |
+| Video stream | Spotter's topic or a URL, frame rate limit, width. Live, low-latency video in a card: decoded in a worker so a busy page doesn't slow it, reopened by itself when it stops, closed while hidden or in Model |
 | Frame trail | any frame, trail length in seconds, colour, width, fade. Shortcut: hover a link and press `T` |
 | Pose / odometry | arrow or axes, size, how many past poses to keep |
 | Path / polygon | colour, width, closed |
@@ -206,14 +208,17 @@ viewer only draws them, and moves each robot to where its tag is.
    ```sh
    curl -fsSL https://raw.githubusercontent.com/dot-robots/spotter/main/install.sh | bash
    ```
-   It sets up the camera program, an MQTT broker on the Pi (WebSockets on 9001 for the viewer)
-   and a service that starts at boot. Point the viewer at the Pi's broker. Options such as
+   It sets up the camera program, an MQTT broker on the Pi (WebSockets on 9001 for the viewer),
+   live video and a service that starts at boot, and prints the logins (`sudo spotter` shows them
+   again). Point the viewer at the Pi's broker, `ws://spotter.local:9001`, logged in as
+   `teacher` (to change Spotter's settings and calibrate) or `student`. Options such as
    `--tag-size 0.10 --size 0=0.20` go in `/etc/default/spotter`. No camera yet? Spotter's
    `ceiling_camera.py --simulate` publishes a pretend ceiling camera, a floor tag, a robot
    driving a circle and a tag by a dock.
 3. **In the viewer:** Live → Displays → **Add display → AprilTags**, topic `ceiling_cam/tags`.
-   A **Camera image** display on `ceiling_cam/image` shows what the camera sees, with the tags
-   outlined.
+   A **Video stream** display shows the camera's live video (it finds it through
+   `ceiling_cam/config`; your MQTT password is its key). A **Camera image** display on
+   `ceiling_cam/image` shows a picture a second, with the tags outlined.
 4. **World:** the display shows the Pi's settings, and changes go straight to the Pi (which
    saves them in `~/.config/dot_viewer/ceiling_camera.json`). Set the world tag's ID and where it
    sits in the world. All zero puts the world origin at the tag's centre: x to the right of the

@@ -325,7 +325,7 @@ export class DisplaysPanel extends RowList {
     const eye = r.head.querySelector('.eye');
     eye.innerHTML = d.cfg.visible ? ICON.eye : ICON.eyeOff;
     r.head.querySelector('.item-title').textContent = d.cfg.name || T.label;
-    const sub = T.needsTopic ? d.cfg.topic || 'no topic' : d.cfg.frame || 'no frame';
+    const sub = d.subtitle?.() || (T.needsTopic ? d.cfg.topic || 'no topic' : d.cfg.frame || 'no frame');
     r.head.querySelector('.item-sub').textContent = d.cfg.name ? `${T.label} · ${sub}` : sub;
     this.renderStatus(r, d);
   }

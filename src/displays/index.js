@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { rid } from './base.js';
 import { LaserScanDisplay, PointCloudDisplay, MapDisplay, RangeDisplay, ImuDisplay } from './sensors.js';
 import { PoseDisplay, PathDisplay, AxesDisplay, TrailDisplay, MarkerDisplay } from './shapes.js';
-import { ImageDisplay, ValueDisplay } from './overlays.js';
+import { ImageDisplay, VideoDisplay, ValueDisplay } from './overlays.js';
 import { AprilTagDisplay } from './apriltags.js';
 
 export const DISPLAY_TYPES = [
@@ -10,6 +10,7 @@ export const DISPLAY_TYPES = [
   PointCloudDisplay,
   MapDisplay,
   ImageDisplay,
+  VideoDisplay,
   TrailDisplay,
   PoseDisplay,
   PathDisplay,

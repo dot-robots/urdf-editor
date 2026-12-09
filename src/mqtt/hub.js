@@ -72,6 +72,7 @@ export class MqttHub extends EventTarget {
   connect(url, { username, password } = {}) {
     this.disconnect();
     this.url = url;
+    this.auth = { username: username || '', password: password || '' }; // Spotter's video uses the password as its key
     this.error = '';
     this.setState('connecting', '');
     let client;
