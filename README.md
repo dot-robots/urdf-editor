@@ -341,24 +341,34 @@ several times better (in the simulation, a tag 1 m from the world tag went from 
 
 ## Layout
 
+The code is split the way the app is: what both workspaces share, then **Model** and **Live**.
+
 ```
 server/
   dot_viewer_server.py  serves dist/, scene config, URDF/mesh access, MQTT WebSocket bridge
   dot-viewer.service    systemd unit
 src/
-  main.js               app wiring: robots ↔ editor ↔ 3D view ↔ panels ↔ MQTT
-  backend.js            talks to the server (or keeps the scene in the browser without it)
-  urdf/parser.js        URDF → model + editor diagnostics (lenient: keeps rendering while you type)
+  main.js               starts the app: the shared objects, the workspace switch, boot
+  app/                  shared by both workspaces
+    backend.js            talks to the server (or keeps the scene in the browser without it)
+    settings.js           this browser's settings
+    add-robots.js         adding robots: by path, files, folders, drag and drop, samples, ?urdf=
+    menus.js, theme.js, view-settings.js, toast.js, tooltip.js, form.js, files.js, dom.js
+  model/                the Model workspace
+    index.js              the editor, its status and footer, the joints tab, saving
+    editor.js             CodeMirror setup: URDF completion, linting, cursor → part
+    joints.js             joint sliders
+  live/                 the Live workspace
+    index.js              MQTT connection, the Robots and Displays tabs, world frames
+    panels.js             the robot and display lists
+    displays/             sensor displays (scan, cloud, map, image, value, trail, markers, …)
+    apriltags/            the AprilTags display and the lens calibration dialog (for Spotter)
+  styles/               theme.css (colours, light and dark), base.css, model.css, live.css, apriltags.css
   scene/robots.js       the robot list: loading, live MQTT joints/pose, saving, file watching
   scene/frames.js       frame names (world, robot/link) → transforms
-  mqtt/hub.js           one shared MQTT connection, topic matching, message rates
-  mqtt/messages.js      parsers for ROS-style JSON and binary payloads
-  displays/             sensor displays (scan, cloud, map, image, trail, markers, …)
-  viewer/viewer.js      renderer, camera, lights, grid, picking, joint dragging, editor outline
-  viewer/robot.js       three.js scene graph for one robot: kinematics, mimic, opacity, highlight
-  viewer/markers.js     frame triads, joint axes, position/limit markers
-  viewer/meshes.js      mesh path resolution, loaders and cache
-  ui/                   editor (CodeMirror), panels, forms, joint sliders, tooltip, file helpers
+  urdf/parser.js        URDF → model + editor diagnostics (lenient: keeps rendering while you type)
+  viewer/               the 3D scene: renderer, camera, picking, robots, markers, meshes
+  mqtt/                 one shared MQTT connection, and parsers for ROS-style JSON and binary payloads
   samples/              bundled sample robots
 ```
 

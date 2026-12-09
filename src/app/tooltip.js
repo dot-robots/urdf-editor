@@ -1,6 +1,6 @@
 import { MOVABLE_TYPES } from '../urdf/parser.js';
 import { jointLimits } from '../viewer/robot.js';
-import { fmtJoint } from './joints.js';
+import { fmtJoint } from '../model/joints.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const n = (v, d = 3) => {

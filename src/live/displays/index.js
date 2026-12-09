@@ -3,7 +3,7 @@ import { rid } from './base.js';
 import { LaserScanDisplay, PointCloudDisplay, MapDisplay, RangeDisplay, ImuDisplay } from './sensors.js';
 import { PoseDisplay, PathDisplay, AxesDisplay, TrailDisplay, MarkerDisplay } from './shapes.js';
 import { ImageDisplay, ValueDisplay } from './overlays.js';
-import { AprilTagDisplay } from './apriltags.js';
+import { AprilTagDisplay } from '../apriltags/display.js';
 
 export const DISPLAY_TYPES = [
   LaserScanDisplay,

@@ -1,5 +1,5 @@
-import { renderForm } from './form.js';
-import { DISPLAY_TYPES } from '../displays/index.js';
+import { renderForm } from '../app/form.js';
+import { DISPLAY_TYPES } from './displays/index.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const hz = (meter) => {
