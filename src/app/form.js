@@ -38,14 +38,32 @@ export function renderForm(container, fields, values, onChange) {
         break;
       }
       case 'range': {
-        const fmt = (v) => `${round(v, 2)}${f.unit ? ` ${f.unit}` : ''}`;
-        wrap.innerHTML = `<div class="range-head"><label for="${id}">${esc(f.label)}</label><output>${fmt(value)}</output></div>
+        // The value can be typed too (click it): past the slider's end as well, but not below its start.
+        wrap.innerHTML = `<div class="range-head"><label for="${id}">${esc(f.label)}</label><span class="range-value"><input type="number" min="${f.min}" step="any" value="${round(value, 2)}" title="Type a value" aria-label="${esc(f.label)}"/>${f.unit ? `<small>${esc(f.unit)}</small>` : ''}</span></div>
           <input type="range" class="dot-range" id="${id}" min="${f.min}" max="${f.max}" step="${f.step ?? 'any'}" value="${value}"/>`;
-        const out = wrap.querySelector('output');
-        wrap.querySelector('input').addEventListener('input', (e) => {
-          out.textContent = fmt(e.target.value);
-          onChange({ [f.key]: Number(e.target.value) });
+        const [box, slider] = wrap.querySelectorAll('input');
+        let current = Number(value); // may be past the slider's end, if typed
+        const fit = () => (box.style.width = `${Math.max(2, box.value.length) + 1}ch`);
+        fit();
+        slider.addEventListener('input', () => {
+          current = Number(slider.value);
+          box.value = round(current, 2);
+          fit();
+          onChange({ [f.key]: Number(slider.value) });
         });
+        box.addEventListener('input', () => {
+          fit();
+          const v = Number(box.value);
+          if (!numberReady(box) || !Number.isFinite(v) || v < f.min) return;
+          current = v;
+          slider.value = v;
+          onChange({ [f.key]: v });
+        });
+        box.addEventListener('change', () => {
+          if (!numberReady(box) || Number(box.value) < f.min) box.value = round(current, 2); // back to the value in use
+          fit();
+        });
+        box.addEventListener('keydown', (e) => e.key === 'Enter' && box.blur());
         break;
       }
       case 'number': {

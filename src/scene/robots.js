@@ -423,6 +423,7 @@ export class RobotManager extends EventTarget {
       if (e.tag.id === null || !e.view) continue;
       const tag = this.frames.tag(e.tag.id);
       if (!tag ? e.placedByTag : !e.tagMatrix || !tag.matrix.equals(e.tagMatrix)) this.applyPose(e);
+      this.showTagMarker(e); // the AprilTags display's settings may have changed
       const seen = !!tag && performance.now() - tag.seen < TAG_SEEN_MS;
       // The tag is set to disappear when it isn't seen: so does the robot.
       const hidden = !!tag?.hidden;
@@ -511,7 +512,24 @@ export class RobotManager extends EventTarget {
     const size = this.frames?.tagSize(e.tag.id) || 0.1;
     mk.graphic.scale.set((size * 10) / 8, (size * 10) / 8, 1);
     mk.triad.scale.setScalar(Math.max(0.03, size * 0.8));
-    mk.group.visible = this.workspace === 'model' || !e.placedByTag;
+    this.showTagMarker(e);
+  }
+
+  /**
+   * The tag on the robot follows the View tab's AprilTags switch and the AprilTags display: hidden
+   * with the display, and its image with the tag's "Tag image" setting.
+   */
+  showTagMarker(e) {
+    const mk = e.tagMarker;
+    if (!mk) return;
+    const look = this.frames?.tagLook(e.tag.id); // null without an AprilTags display
+    mk.group.visible = this.settings.tags !== false && (look?.shown ?? true) && (this.workspace === 'model' || !e.placedByTag);
+    mk.graphic.visible = look?.graphic ?? true;
+  }
+
+  /** The View tab's AprilTags switch changed. */
+  showTagMarkers() {
+    for (const e of this.entries) this.showTagMarker(e);
   }
 
   // ---- MQTT ------------------------------------------------------------------------------------------

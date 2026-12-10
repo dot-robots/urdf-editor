@@ -6,6 +6,7 @@ export const STORE = { settings: 'dot-viewer:settings', auth: 'dot-viewer:mqtt-a
 const DEFAULTS = {
   display: { ...DEFAULT_DISPLAY },
   grid: true,
+  tags: true, // AprilTags drawn (the View tab's switch)
   respectLimits: true,
   manual: true,
   degrees: true,

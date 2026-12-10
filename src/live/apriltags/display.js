@@ -750,6 +750,7 @@ export class AprilTagDisplay extends Display {
 
   place(now = performance.now()) {
     const cfg = this.cfg;
+    this.root.visible = !!cfg.visible && this.ctx.tagsShown?.() !== false; // the View tab's AprilTags switch
     const axes = Math.max(0.005, Number(cfg.axes) || 0.1);
     const k = this.sigmas;
     const c = this.cam;

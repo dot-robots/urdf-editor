@@ -21,6 +21,12 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onFr
       saveSettings();
     });
   }
+  $('showTags').checked = settings.tags;
+  $('showTags').addEventListener('change', (e) => {
+    settings.tags = e.target.checked;
+    robots.showTagMarkers(); // and the AprilTags display reads it as it draws
+    saveSettings();
+  });
   $('showGrid').checked = settings.grid;
   $('showGrid').addEventListener('change', (e) => {
     settings.grid = e.target.checked;

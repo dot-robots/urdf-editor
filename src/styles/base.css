@@ -129,7 +129,7 @@ small { color: var(--ink-3); }
   position: relative;
   min-width: 0;
   overflow: hidden;
-  background: radial-gradient(ellipse at 50% 35%, #ffffff 0%, #fbfbfb 45%, #ececec 100%);
+  background: radial-gradient(ellipse at 50% 35%, #ffffff 0%, #fcfcfc 50%, #f3f3f3 100%);
 }
 .viewport canvas { display: block; touch-action: none; }
 .label-layer { position: absolute; inset: 0; pointer-events: none; }
@@ -196,7 +196,9 @@ body.dragging-files .drop-overlay { display: flex; }
 .card-head .count { font-size: 12px; color: var(--ink-3); }
 
 .toggle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-bottom: 8px; }
-.toggle { display: flex; align-items: center; gap: 9px; cursor: pointer; user-select: none; }
+.toggle { display: flex; align-items: center; gap: 9px; cursor: pointer; user-select: none; position: relative; }
+/* The hidden input sits inside its label (position: relative above): placed outside a scrolled
+   panel, focusing it on a click would scroll the whole page to it, out of reach. */
 .toggle input { position: absolute; opacity: 0; pointer-events: none; }
 .switch {
   flex: none;
@@ -221,6 +223,16 @@ body.dragging-files .drop-overlay { display: flex; }
 .range-field { margin-top: 10px; }
 .range-head { display: flex; justify-content: space-between; font-weight: 700; font-size: 13px; margin-bottom: 2px; }
 .range-head output { font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* A slider's value, typeable: looks like text until hovered or clicked. */
+.range-value { display: inline-flex; align-items: baseline; gap: 3px; font-size: 12px; font-weight: 400; color: var(--ink-3); }
+.range-value input {
+  font: inherit; color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right;
+  background: transparent; border: 1px solid transparent; border-radius: 4px;
+  padding: 0 3px; margin: -2px 0; height: auto; min-width: 0; box-shadow: none; -moz-appearance: textfield; appearance: textfield;
+}
+.range-value input::-webkit-inner-spin-button, .range-value input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.range-value input:hover { border-color: var(--line); cursor: text; }
+.range-value input:focus { border-color: var(--red); background: var(--white); outline: none; }
 
 /* Range inputs: grey track, red "dot" thumb */
 .dot-range {
@@ -272,7 +284,7 @@ body.dragging-files .drop-overlay { display: flex; }
 .segmented.small { margin: 0; padding: 2px; }
 .segmented.small button { padding: 3px 9px 1px; font-size: 12px; }
 
-.check { display: flex; align-items: center; gap: 9px; font-weight: 700; cursor: pointer; user-select: none; margin-bottom: 10px; }
+.check { display: flex; align-items: center; gap: 9px; font-weight: 700; cursor: pointer; user-select: none; margin-bottom: 10px; position: relative; }
 .check input { position: absolute; opacity: 0; pointer-events: none; }
 .checkbox {
   width: 18px; height: 18px; flex: none;
@@ -511,7 +523,7 @@ button.robot-chip:hover { border-color: var(--ink-3); }
 
 /* ---------- dark mode: what the variables don't cover ---------- */
 [data-theme='dark'] .brand-logo { filter: invert(1) hue-rotate(180deg) saturate(1.3); }
-[data-theme='dark'] .viewport { background: radial-gradient(ellipse at 50% 35%, #262626 0%, #1d1d1d 50%, #141414 100%); }
+[data-theme='dark'] .viewport { background: radial-gradient(ellipse at 50% 35%, #242424 0%, #1f1f1f 50%, #1a1a1a 100%); }
 [data-theme='dark'] .btn-primary,
 [data-theme='dark'] .btn-primary:hover,
 [data-theme='dark'] .toast.error { color: #fff; }

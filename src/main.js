@@ -74,6 +74,7 @@ const displays = (app.displays = new DisplayManager({
   pixelRatio: () => viewer.renderer.getPixelRatio(),
   background: () => getComputedStyle(document.documentElement).getPropertyValue('--scene-bg').trim() || '#f4f4f4',
   dark: () => document.documentElement.dataset.theme === 'dark',
+  tagsShown: () => settings.tags,
   robots,
   toast,
   assignTag: (id, robotId) => app.live.assignTag(id, robotId),

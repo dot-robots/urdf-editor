@@ -103,6 +103,12 @@ export class Frames {
     return null;
   }
 
+  /** How the AprilTags display draws a tag: {shown: the display is on, graphic: the tag's image is}. */
+  tagLook(id) {
+    for (const s of this.sources) if (s.graphicOn) return { shown: !!s.cfg.visible, graphic: !!s.graphicOn(id) };
+    return null;
+  }
+
   hasTagSource() {
     for (const s of this.sources) if (s.tagFrame) return true;
     return false;
