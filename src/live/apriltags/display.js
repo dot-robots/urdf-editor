@@ -4,7 +4,7 @@ import { Display, F } from '../displays/base.js';
 import { parsePose, frameOf } from '../../mqtt/messages.js';
 import { createFrameTriad, disposeTree } from '../../viewer/markers.js';
 import { renderForm } from '../../app/form.js';
-import { openCalibration, lensSummary } from './calibrate.js';
+import { lensSummary } from './calibrate.js';
 import { TAG36H11 } from './tag36h11.js';
 
 const ONE = new THREE.Vector3(1, 1, 1);
@@ -220,6 +220,28 @@ function shapeFan(fan, half, radius) {
   fan.edge.geometry.computeBoundingSphere();
 }
 
+const SNAP_M = 0.5; // a pose that jumps further than this is drawn there at once, not glided to
+
+/**
+ * Glide a drawn pose (s: {p, q}, kept between frames) a fraction a (0..1) of the way to matrix
+ * m, and return the matrix to draw. The first pose, a big jump or a = 1: straight there.
+ */
+function glide(s, m, a) {
+  const p = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  m.decompose(p, q, scale);
+  if (!s.p || a >= 1 || s.p.distanceTo(p) > SNAP_M) {
+    s.p = p;
+    s.q = q;
+  } else {
+    s.p.lerp(p, a);
+    s.q.slerp(q, a);
+  }
+  s.m ??= new THREE.Matrix4();
+  return s.m.compose(s.p, s.q, scale);
+}
+
 /** Put an ellipsoid at a position with a 3x3 covariance, reaching k sigma. */
 function shapeEllipsoid(ell, position, cov, k) {
   const { values, V } = eigSym3(cov);
@@ -346,7 +368,7 @@ const PI_FIELDS = [
     min: 0,
     step: 0.5,
     unit: '%',
-    help: "How far off the focal length may be: distances from the world tag stretch by as much. The lens's own unless you set it: about 3 % while it's guessed, 0.3–0.5 % once calibrated (Calibrate above).",
+    help: "How far off the focal length may be: distances from the world tag stretch by as much. The lens's own unless you set it: about 3 % while it's guessed, 0.3–0.5 % once calibrated (Video stream display: Calibrate the lens).",
   },
   { key: 'size_error_mm', label: 'Tag size measured to', type: 'number', min: 0, step: 0.1, unit: 'mm', help: 'A tag 1 % too big or small puts it 1 % too far from or close to the camera.' },
 ];
@@ -377,6 +399,7 @@ export class AprilTagDisplay extends Display {
     tagSize: 0.1,
     axes: 0.1,
     fade: 2,
+    smooth: 0.1,
     tags: {}, // id -> {name, label, graphic, error, lost}
   };
   static fields = [
@@ -415,6 +438,16 @@ export class AprilTagDisplay extends Display {
         ['hide', 'disappear until they\'re seen again'],
       ],
       help: 'Each tag can override this below. A robot placed by a tag that disappears disappears with it.',
+    },
+    {
+      key: 'smooth',
+      label: 'Smooth motion',
+      type: 'range',
+      min: 0,
+      max: 0.5,
+      step: 0.02,
+      unit: 's',
+      help: 'Tags, the camera and the robots on tags glide to each new position over about this long, instead of jumping there. More: smoother, but a little behind. 0: exactly as measured.',
     },
     { key: 'fade', label: 'Fade tags not seen for', type: 'range', min: 0, max: 30, step: 0.5, unit: 's', help: 'For tags that stay. 0 never fades them.' },
     { key: 'labels', label: 'Show names', type: 'checkbox' },
@@ -720,9 +753,16 @@ export class AprilTagDisplay extends Display {
     const axes = Math.max(0.005, Number(cfg.axes) || 0.1);
     const k = this.sigmas;
     const c = this.cam;
+    // Drawn poses glide to the newest measured one (cfg.smooth: the time constant, s), the same
+    // however often messages come and whatever the frame rate.
+    const dt = now - (this.placedAt ?? now);
+    this.placedAt = now;
+    const tau = Math.max(0, Number(cfg.smooth) || 0) * 1000;
+    const a = tau > 0 ? 1 - Math.exp(-Math.max(0, dt) / tau) : 1;
     c.group.visible = !!this.camMatrix;
+    if (!this.camMatrix) this.camGlide = {};
     if (this.camMatrix) {
-      c.group.matrix.copy(this.camMatrix);
+      c.group.matrix.copy(glide((this.camGlide ??= {}), this.camMatrix, a));
       c.group.matrixWorldNeedsUpdate = true;
       c.triad.scale.setScalar(axes * 1.5);
       c.frustum.scale.setScalar(axes * 2.5);
@@ -733,6 +773,10 @@ export class AprilTagDisplay extends Display {
     if (c.ell.group.visible && this.camErrKey !== `${k}`) {
       this.camErrKey = `${k}`;
       shapeEllipsoid(c.ell, new THREE.Vector3().setFromMatrixPosition(this.camMatrix), this.camErr.pos, k);
+    }
+    if (c.ell.group.visible) {
+      c.ell.group.matrix.copyPosition(c.group.matrix);
+      c.ell.group.matrixWorldNeedsUpdate = true;
     }
 
     const lostAfter = 500; // ms without a message saying it's seen, for tags set to disappear
@@ -746,8 +790,11 @@ export class AprilTagDisplay extends Display {
       const showErr = t.group.visible && !!t.err && !!this.errorOn(t.id) && !isWorld;
       t.ell.group.visible = showErr;
       t.fan.group.visible = showErr;
-      if (!t.group.visible) continue;
-      t.group.matrix.copy(W);
+      if (!t.group.visible) {
+        t.glide = {}; // back in view: straight to where it is
+        continue;
+      }
+      t.group.matrix.copy(glide((t.glide ??= {}), W, a));
       t.group.matrixWorldNeedsUpdate = true;
       const size = this.sizeOf(t);
       t.graphic.scale.set((size * 10) / 8, (size * 10) / 8, 1); // white border included
@@ -763,6 +810,10 @@ export class AprilTagDisplay extends Display {
           t.errSummary = errorSummary(t.err, W);
           shapeEllipsoid(t.ell, new THREE.Vector3().setFromMatrixPosition(W), t.err.pos, k);
           shapeFan(t.fan, Math.min(Math.PI, k * t.errSummary.yaw), Math.max(size * 1.4, axes * 1.6)); // past the y arrow
+        }
+        if (showErr) {
+          t.ell.group.matrix.copyPosition(t.group.matrix); // with the tag, as it glides
+          t.ell.group.matrixWorldNeedsUpdate = true;
         }
         t.ell.fill.material.opacity = stale ? 0.06 : 0.16;
         t.ell.lines.material.opacity = stale ? 0.3 : 0.85;
@@ -852,11 +903,10 @@ export class AprilTagDisplay extends Display {
   // ---- settings: the Pi's settings, then one row per tag ----------------------------------------
 
   renderSettings(el) {
-    el.innerHTML = `<div class="pi-box"><p class="pi-note"></p><div class="pi-lens" hidden><p></p><button class="btn small" type="button">Calibrate…</button></div><div class="pi-form"></div><p class="field-error pi-error" hidden></p></div>
+    el.innerHTML = `<div class="pi-box"><p class="pi-note"></p><div class="pi-lens" hidden><p></p></div><div class="pi-form"></div><p class="field-error pi-error" hidden></p></div>
       <h4 class="form-heading">Frames</h4>
       <p class="field-help">The camera and every tag it has seen. Rename a frame to use it in other displays (a trail, say); the display name is what the 3D label says. To move a robot with a tag, pick the robot here, then set where the tag sits on it in the robot's settings.</p>
       <div class="tag-cam"></div><div class="tag-rows"></div>`;
-    el.querySelector('.pi-lens .btn').addEventListener('click', () => this.calibrate());
     this.ui = {
       el,
       piNote: el.querySelector('.pi-note'),
@@ -902,7 +952,7 @@ export class AprilTagDisplay extends Display {
     });
   }
 
-  /** The lens line: guessed or calibrated, and the button for the guided calibration. */
+  /** The lens line: guessed or calibrated (calibrating is in the Video stream display). */
   updateLens() {
     const ui = this.ui;
     const cfg = this.pi.cfg;
@@ -911,22 +961,9 @@ export class AprilTagDisplay extends Display {
     if (!can) return;
     const s = lensSummary(cfg.lens);
     const p = ui.piLens.firstElementChild;
-    if (p.textContent !== s.text) p.textContent = s.text;
+    const text = `${s.text} To calibrate it: the Video stream display's settings.`;
+    if (p.textContent !== text) p.textContent = text;
     ui.piLens.className = `pi-lens pi-lens--${s.level}`;
-    const label = this.piStatus === 'calibrating the camera' ? 'Calibrating…' : cfg.lens?.source === 'calibration' ? 'Calibrate again…' : 'Calibrate the lens…';
-    const btn = ui.piLens.lastElementChild;
-    if (btn.textContent !== label) btn.textContent = label;
-  }
-
-  calibrate() {
-    const cfg = this.pi.cfg;
-    if (!cfg?.calibrate_topic) return;
-    openCalibration({
-      hub: this.ctx.hub,
-      topics: { calibrate: cfg.calibrate_topic, calibration: cfg.calibration_topic, image: cfg.calibration_image_topic },
-      toast: this.ctx.toast,
-      lens: cfg.lens,
-    });
   }
 
   updateSettings(now) {

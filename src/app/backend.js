@@ -104,7 +104,7 @@ export class Backend {
   /** Default MQTT WebSocket URL: the server's built-in bridge, else a broker websockets port. */
   defaultMqttUrl() {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    if (this.server) return `${proto}://${location.host}${new URL('mqtt', document.baseURI).pathname}`;
+    if (this.server && this.info.bridge !== false) return `${proto}://${location.host}${new URL('mqtt', document.baseURI).pathname}`;
     return `${proto}://${location.hostname || 'localhost'}:9001`;
   }
 }

@@ -1,14 +1,25 @@
 import { Display, F } from './base.js';
 import { decodeImage, getPath } from '../../mqtt/messages.js';
 import { RateMeter } from '../../mqtt/hub.js';
+import { openCalibration, lensSummary } from '../apriltags/calibrate.js';
+import { CameraFloor } from './floor.js';
 
-/** A small card floating over the 3D view (camera image, values). */
+const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+
+/**
+ * A small card floating over the 3D view (camera image, values). Cards stack at the bottom left
+ * until one is dragged by its title bar; cards with a width setting also have a corner to drag to
+ * resize them. A double-click on the title bar puts a card back in the stack. Where a moved card
+ * is goes in cfg.x / cfg.y, as a fraction of the room around it (0: left / top, 1: right /
+ * bottom), so it keeps to its corner of the view on any screen; its size is cfg.width.
+ */
 class OverlayDisplay extends Display {
   constructor(cfg, ctx) {
     super(cfg, ctx);
     this.card = document.createElement('section');
     this.card.className = 'overlay-card';
     this.head = document.createElement('header');
+    this.head.title = 'Drag to move. Double-click to put it back.';
     this.title = document.createElement('span');
     this.title.className = 'overlay-title';
     this.meta = document.createElement('span');
@@ -17,13 +28,106 @@ class OverlayDisplay extends Display {
     this.body = document.createElement('div');
     this.body.className = 'overlay-body';
     this.card.append(this.head, this.body);
+    this.head.addEventListener('pointerdown', (e) => this.drag(e, 'move'));
+    this.head.addEventListener('dblclick', () => this.putBack());
+    this.widthField = this.constructor.fields?.find((f) => f.key === 'width');
+    if (this.widthField) {
+      const grip = document.createElement('div');
+      grip.className = 'overlay-grip';
+      grip.title = 'Drag to resize';
+      grip.addEventListener('pointerdown', (e) => this.drag(e, 'size'));
+      this.card.append(grip);
+    }
     ctx.overlay.append(this.card);
+    // A moved card stays in its corner when the view or the card changes size.
+    this.sizes = new ResizeObserver(() => this.place());
+    this.sizes.observe(this.card);
+    this.sizes.observe(ctx.overlay);
     this.syncCard();
   }
 
   syncCard() {
     this.card.hidden = !this.cfg.visible;
     this.title.textContent = this.cfg.name || this.cfg.label || this.cfg.topic || this.constructor.label;
+    this.place();
+  }
+
+  /** Put the card where cfg.x / cfg.y say, or in the stack. */
+  place() {
+    const placed = this.cfg.x != null && this.cfg.y != null;
+    this.card.classList.toggle('placed', placed);
+    if (!placed) {
+      this.card.style.left = this.card.style.top = '';
+      return;
+    }
+    const area = this.ctx.overlay;
+    this.card.style.left = `${Math.max(0, area.clientWidth - this.card.offsetWidth) * clamp01(this.cfg.x)}px`;
+    this.card.style.top = `${Math.max(0, area.clientHeight - this.card.offsetHeight) * clamp01(this.cfg.y)}px`;
+  }
+
+  /** Move the card's top left corner to (left, top), in pixels in the view. */
+  moveTo(left, top) {
+    const area = this.ctx.overlay;
+    const roomX = area.clientWidth - this.card.offsetWidth;
+    const roomY = area.clientHeight - this.card.offsetHeight;
+    this.cfg.x = roomX > 0 ? clamp01(left / roomX) : 0;
+    this.cfg.y = roomY > 0 ? clamp01(top / roomY) : 0;
+    this.place();
+  }
+
+  /** Drag the title bar (what: 'move') or the corner ('size'), with a mouse, pen or finger. */
+  drag(e, what) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    const area = this.ctx.overlay.getBoundingClientRect();
+    const r = this.card.getBoundingClientRect();
+    const start = { x: e.clientX, y: e.clientY, left: r.left - area.left, top: r.top - area.top, width: r.width, height: r.height };
+    let moved = false;
+    const onMove = (ev) => {
+      const dx = ev.clientX - start.x;
+      const dy = ev.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) < 4) return; // a click (or the start of a double-click)
+      moved = true;
+      this.card.classList.add('dragging');
+      if (what === 'move') return this.moveTo(start.left + dx, start.top + dy);
+      // Resize from the bottom right corner, keeping the top left where it is (a card at the edge
+      // of the view grows away from it). The picture keeps its shape, so follow whichever way the
+      // pointer went further.
+      const ratio = start.width / Math.max(1, start.height);
+      const grow = Math.abs(dx) >= Math.abs(dy * ratio) ? dx : dy * ratio;
+      const { min = 120, max = Infinity } = this.widthField;
+      const width = Math.round(Math.max(min, Math.min(start.width + grow, area.width, area.height * ratio, max)));
+      this.cfg.width = width;
+      this.card.style.width = `${width}px`;
+      this.moveTo(start.left, start.top);
+    };
+    const onUp = () => {
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onUp);
+      this.card.classList.remove('dragging');
+      if (moved) this.changed();
+    };
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onUp);
+  }
+
+  /** Back in the stack at the bottom left. */
+  putBack() {
+    if (this.cfg.x == null && this.cfg.y == null) return;
+    this.cfg.x = this.cfg.y = null;
+    this.place();
+    this.changed();
+  }
+
+  /** Moved or resized here: save it, and show the new width in the card's settings. */
+  changed() {
+    this.ctx.requestSave?.();
+    this.ctx.configChanged?.(this);
   }
 
   setConfig(patch) {
@@ -33,6 +137,7 @@ class OverlayDisplay extends Display {
 
   dispose() {
     super.dispose();
+    this.sizes.disconnect();
     this.card.remove();
   }
 }
@@ -111,12 +216,16 @@ export class VideoDisplay extends OverlayDisplay {
   static label = 'Video stream';
   static description = "Live, low-latency video: Spotter's camera, or any MJPEG stream";
   static needsTopic = false; // a URL works without MQTT
-  static defaults = { topic: 'ceiling_cam/config', url: '', fps: 0, width: 480 };
+  static defaults = { topic: 'ceiling_cam/config', url: '', fps: 0, width: 480, floorOutline: true, floorImage: false, floorOpacity: 0.85 };
   static fields = [
     { ...F.topic, label: 'Spotter topic', placeholder: 'ceiling_cam/config', help: "Spotter's settings topic: it says where the video is. Your MQTT password is the video's key." },
     { key: 'url', label: 'Or a URL', type: 'text', placeholder: 'http://spotter.local:8081/video.mjpg?key=…', help: 'Any MJPEG stream. Used instead of the topic when set.' },
     { key: 'fps', label: 'Frame rate limit', type: 'range', min: 0, max: 30, step: 1, unit: 'fps', help: "0: every frame. Fewer frames use less Wi-Fi (Spotter's video)." },
     { key: 'width', label: 'Width', type: 'range', min: 160, max: 1280, step: 10, unit: 'px' },
+    { type: 'heading', label: 'On the floor (Spotter, once it sees the world tag)' },
+    { key: 'floorOutline', label: 'Outline what the camera sees', type: 'checkbox' },
+    { key: 'floorImage', label: 'Lay the picture on the floor', type: 'checkbox', help: 'The live picture, straightened through the lens, where it lands on the floor. Calibrate the lens first for it to line up.' },
+    { key: 'floorOpacity', label: 'Floor picture opacity', type: 'range', min: 0.1, max: 1, step: 0.05 },
   ];
 
   constructor(cfg, ctx) {
@@ -146,6 +255,7 @@ export class VideoDisplay extends OverlayDisplay {
     } catch {
       this.worker = null; // an old browser: <img> it is
     }
+    this.floor = new CameraFloor(this.root);
     this.onHub = () => this.restart(); // a new login may mean a new key
     ctx.hub.addEventListener('state', this.onHub);
     this.applyConfig();
@@ -177,9 +287,27 @@ export class VideoDisplay extends OverlayDisplay {
   applyConfig() {
     this.card.style.width = `${this.cfg.width}px`;
     this.restart();
+    this.updateLens();
+    this.worker?.postMessage({ floor: this.cfg.floorImage && this.cfg.visible ? 100 : 0 });
+  }
+
+  /** Every frame: the floor outline and picture follow the camera (it's placed by the world tag). */
+  tick() {
+    let cam = null;
+    const name = this.spotter?.frame;
+    if (name && !(this.cfg.url || '').trim()) {
+      try {
+        cam = this.ctx.frames.worldMatrix(name);
+      } catch {
+        cam = null; // not placed yet
+      }
+    }
+    this.floor.update(cam, this.spotter?.lens, { outline: this.cfg.floorOutline, image: this.cfg.floorImage, opacity: this.cfg.floorOpacity });
   }
 
   onMessage(msg) {
+    this.spotter = msg.json; // Spotter's settings: its lens, and where to calibrate it
+    this.updateLens();
     const v = msg.json?.video;
     if (!v?.port) throw new Error("no video in this message: is it Spotter's settings topic, with its video on?");
     this.video = v;
@@ -251,6 +379,11 @@ export class VideoDisplay extends OverlayDisplay {
   }
 
   fromWorker(m) {
+    if (m.bitmap) {
+      if (m.id === this.run && this.cfg.floorImage) this.floor.setImage(m.bitmap);
+      else m.bitmap.close();
+      return;
+    }
     if (m.id !== this.run) return; // from a stream that's been stopped
     if (m.frame) {
       if (this.ctx.paused?.()) return this.stop(); // back in Live, onResume() opens it again
@@ -305,8 +438,40 @@ export class VideoDisplay extends OverlayDisplay {
     this.meta.textContent = '';
   }
 
+  /** Below the settings: the camera's lens, and the guided calibration (Spotter's camera only). */
+  renderSettings(el) {
+    el.innerHTML = '<div class="pi-box pi-lens" hidden><p></p><button class="btn small" type="button"></button></div>';
+    this.lensEl = el.firstElementChild;
+    this.lensEl.querySelector('.btn').addEventListener('click', () => this.calibrate());
+    this.updateLens();
+  }
+
+  updateLens() {
+    const el = this.lensEl;
+    if (!el?.isConnected) return;
+    const cfg = this.spotter;
+    el.hidden = !cfg?.calibrate_topic || !!(this.cfg.url || '').trim();
+    if (el.hidden) return;
+    const s = lensSummary(cfg.lens);
+    el.className = `pi-box pi-lens pi-lens--${s.level}`;
+    el.querySelector('p').textContent = s.text;
+    el.querySelector('.btn').textContent = cfg.lens?.source === 'calibration' ? 'Calibrate again…' : 'Calibrate the lens…';
+  }
+
+  calibrate() {
+    const cfg = this.spotter;
+    if (!cfg?.calibrate_topic) return;
+    openCalibration({
+      hub: this.ctx.hub,
+      topics: { calibrate: cfg.calibrate_topic, calibration: cfg.calibration_topic, image: cfg.calibration_image_topic },
+      toast: this.ctx.toast,
+      lens: cfg.lens,
+    });
+  }
+
   dispose() {
     this.stop();
+    this.floor.dispose();
     this.worker?.terminate();
     this.ctx.hub.removeEventListener('state', this.onHub);
     super.dispose();

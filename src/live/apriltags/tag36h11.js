@@ -76,3 +76,50 @@ export const TAG36H11 = [
   0xeacf78ba7, 0x0872b94f8, 0xda8ddf9a2, 0x9aa920d2b, 0x1f350ed36, 0x18a5e861f, 0x2c35b89c3, 0x3347ac48a,
   0x7f23e022e, 0x2459068fb, 0xe83be4b73,
 ];
+
+/**
+ * A print-ready page of tags (A4), in a new tab. ids: tag IDs; size: the black square's edge in mm
+ * (what Spotter calls the tag size). Returns false if the browser blocked the tab.
+ */
+export function printTags(ids, size) {
+  const cell = size / 8; // 8 cells across the black square; the white border is one more each side
+  const tag = (id) => {
+    const code = TAG36H11[id];
+    let rects = '<rect x="1" y="1" width="8" height="8"/>';
+    for (let i = 0; i < 36; i++) {
+      const bit = Math.floor(code / 2 ** (35 - i)) % 2; // 36 bits: past 32-bit integers, so no >>
+      if (bit) rects += `<rect x="${2 + (i % 6)}" y="${2 + Math.floor(i / 6)}" width="1" height="1" fill="#fff"/>`;
+    }
+    return `<figure><svg viewBox="0 0 10 10" style="width:${10 * cell}mm;height:${10 * cell}mm">${rects}</svg><figcaption>tag36h11 · ID ${id} · ${size} mm</figcaption></figure>`;
+  };
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>AprilTags ${ids.join(', ')} (${size} mm)</title><style>
+  @page { size: A4; margin: 10mm; }
+  body { margin: 0; font-family: system-ui, sans-serif; }
+  .tips { max-width: 760px; margin: 18px auto; padding: 14px 18px; background: #fff; border-radius: 12px; line-height: 1.5; font-size: 14px; }
+  .tips button { font: inherit; font-weight: 700; padding: 6px 16px; border-radius: 999px; border: 1.5px solid #000; background: #fff; cursor: pointer; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6mm; justify-content: center; }
+  figure { margin: 0; break-inside: avoid; text-align: center; }
+  svg { display: block; shape-rendering: crispEdges; outline: 0.2mm dashed #bbb; }
+  figcaption { font-size: 8pt; color: #555; margin-top: 1.5mm; }
+  @media screen { body { background: #8a8a8a; } .tags { background: #fff; width: 190mm; margin: 0 auto 20px; padding: 10mm; } }
+  @media print { .tips { display: none; } }
+</style></head><body>
+<div class="tips"><b>Print at 100 %</b> ("actual size", not "fit to page"). Cut along the dashed line, keeping the white border.
+Measure the black square afterwards and give Spotter that size if it's off. <button onclick="print()">Print</button></div>
+<div class="tags">${ids.map(tag).join('')}</div></body></html>`;
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+  const win = window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return !!win;
+}
+
+/** "0-3, 7" -> [0, 1, 2, 3, 7] (valid tag36h11 IDs only, at most 60). */
+export function parseIds(text) {
+  const out = [];
+  for (const part of String(text).split(/[\s,]+/)) {
+    const m = part.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) continue;
+    for (let i = +m[1]; i <= +(m[2] ?? m[1]) && out.length < 60; i++) if (i < TAG36H11.length && !out.includes(i)) out.push(i);
+  }
+  return out;
+}

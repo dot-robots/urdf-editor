@@ -19,12 +19,12 @@
   --font: 'Manjari', system-ui, sans-serif;
   --mono: ui-monospace, 'JetBrains Mono', 'Fira Code', 'DejaVu Sans Mono', Menlo, monospace;
   --editor-w: 520px;
-  --side-w: 320px;
+  --side-w: 360px;
 }
 :root { --scene-bg: #f4f4f4; --ok: #2fa84f; --amber: #e0a100; }
 
 @media (max-width: 1100px) {
-  :root { --editor-w: 380px; --side-w: 280px; }
+  :root { --editor-w: 380px; --side-w: 300px; }
 }
 
 /* Dark mode: the same names, other values. */

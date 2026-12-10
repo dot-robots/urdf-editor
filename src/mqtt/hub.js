@@ -116,7 +116,12 @@ export class MqttHub extends EventTarget {
       if (this.client !== client) return;
       const msg = err.message || String(err);
       // Spotter's refusal for a device the teacher turned away (MQTT 3.1.1: "identifier rejected").
-      this.setState('error', /identifier rejected/i.test(msg) ? 'the teacher turned this device away from Spotter' : msg);
+      if (/identifier rejected/i.test(msg)) return this.setState('error', 'the teacher turned this device away from Spotter');
+      // A broker that wants a login (Spotter does): say what to do, not just "Not authorized".
+      if (/not authori[sz]ed|bad user ?name or password/i.test(msg)) {
+        return this.setState('error', this.auth.username ? 'wrong username or password' : 'log in: enter the username and password, then Connect');
+      }
+      this.setState('error', msg);
     });
     client.on('message', (topic, payload, packet) => this.dispatch(topic, payload, packet?.retain));
   }

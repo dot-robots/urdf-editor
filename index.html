@@ -24,8 +24,8 @@
         <span class="brand-sub">robot viewer</span>
       </div>
       <div class="segmented ws-switch" id="wsSeg" role="tablist" aria-label="Workspace">
-        <button role="tab" data-ws="model" title="Edit a robot's URDF (M)">Model</button>
-        <button role="tab" data-ws="live" title="Every robot in the world, with live MQTT data (L)"><span class="state-dot" id="wsLiveDot"></span>Live</button>
+        <button role="tab" data-ws="model" title="Write and check a robot's URDF: its links, joints and meshes (M)">Edit<span class="wide-only"> URDF</span></button>
+        <button role="tab" data-ws="live" title="The robots in the world, live: where they are, their paths and sensors (L)"><span class="state-dot" id="wsLiveDot"></span>Live<span class="wide-only"> view</span></button>
       </div>
       <button class="robot-chip" id="robotChip" data-only="model" title="The robot you're editing">
         <span class="robot-chip-dot"></span><span id="robotName">no robot</span>
@@ -74,7 +74,7 @@
       </div>
 
       <div class="menu">
-        <button class="btn" id="addBtn" aria-haspopup="true">Add robot <span class="caret"></span></button>
+        <button class="btn" id="addBtn" aria-haspopup="true">Add<span class="wide-only"> robot</span> <span class="caret"></span></button>
         <div class="menu-pop" id="addMenu" role="menu">
           <button role="menuitem" data-action="add-path" id="addPathItem">
             <strong>URDF path on the robot…</strong><small id="addPathSmall">opens every time the viewer opens</small>
@@ -88,7 +88,7 @@
           <button role="menuitem" data-action="add-meshes" data-only="model">
             <strong>Add mesh files…</strong><small>for the robot in the editor</small>
           </button>
-          <div class="menu-sep">Samples</div>
+          <div class="menu-sep">Examples</div>
           <div id="samplesMenu"></div>
           <div class="menu-note">or drop files / folders anywhere</div>
         </div>
@@ -101,27 +101,47 @@
     </header>
 
     <main class="layout" id="layout">
-      <section class="editor-pane" id="editorPane">
+      <section class="editor-pane left-panel" id="editorPane">
+        <nav class="tabs left-tabs" id="leftTabs" role="tablist">
+          <button role="tab" data-ltab="robots">Robots <span class="tab-count" id="robotCount"></span></button>
+          <button role="tab" data-ltab="urdf" data-only="model">URDF</button>
+          <button role="tab" data-ltab="tags" data-only="live">AprilTags</button>
+          <button class="icon-btn left-collapse" id="collapseEditor" title="Hide this panel">
+            <svg viewBox="0 0 16 16" width="16" height="16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </nav>
+        <div class="left-page" data-lpage="robots">
+          <div class="robot-list" id="robotList"></div>
+          <button class="btn add-row" data-action="add-robot">
+            <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            Add robot
+          </button>
+          <details class="examples" id="examples">
+            <summary>Examples</summary>
+            <div class="examples-list" id="examplesList"></div>
+          </details>
+          <p class="panel-note" id="serverNote"></p>
+        </div>
+        <div class="left-page tags-page" data-lpage="tags" id="tagsPage"></div>
+        <div class="left-page urdf-page" data-lpage="urdf">
         <div class="pane-head">
           <select class="robot-select" id="editorRobot" title="Which robot's URDF to edit"></select>
           <button class="status" id="status" title="Show problems"></button>
           <div class="spacer"></div>
           <span class="badge" id="roBadge" hidden title="Generated from xacro: edit the .xacro source instead">read-only</span>
           <button class="btn small btn-primary" id="saveBtn" hidden title="Write the URDF back to its file (Ctrl+S)">Save</button>
-          <button class="icon-btn" id="collapseEditor" title="Hide editor">
-            <svg viewBox="0 0 16 16" width="16" height="16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
         </div>
         <div class="editor-banner" id="editorBanner" hidden></div>
         <div class="editor-host" id="editorHost"></div>
         <div class="editor-foot" id="editorFoot"></div>
+        </div>
       </section>
       <div class="splitter" id="splitter" title="Drag to resize"></div>
 
       <section class="viewport" id="viewport">
-        <button class="icon-btn floating expand-editor" id="expandEditor" title="Show editor">
+        <button class="icon-btn floating expand-editor" id="expandEditor" title="Show the robots panel">
           <svg viewBox="0 0 16 16" width="16" height="16"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span>Editor</span>
+          <span>Robots</span>
         </button>
         <div class="hud-top-right">
           <button class="icon-btn floating" id="fitBtn" title="Fit robots in view (F)">
@@ -150,22 +170,12 @@
       </section>
 
       <aside class="side-panel" id="sidePanel">
+        <div class="side-grip" id="sideGrip" title="Drag to resize. Double-click: the usual width."></div>
         <nav class="tabs" id="tabs" role="tablist">
-          <button role="tab" data-tab="robots" data-only="live">Robots <span class="tab-count" id="robotCount"></span></button>
           <button role="tab" data-tab="joints" data-only="model">Joints</button>
           <button role="tab" data-tab="displays" data-only="live">Displays <span class="tab-count" id="displayCount"></span></button>
           <button role="tab" data-tab="view">View</button>
         </nav>
-
-        <!-- Robots -->
-        <section class="tab-page" data-page="robots">
-          <div class="robot-list" id="robotList"></div>
-          <button class="btn add-row" data-action="add-robot">
-            <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-            Add robot
-          </button>
-          <p class="panel-note" id="serverNote"></p>
-        </section>
 
         <!-- Joints -->
         <section class="tab-page joints-card" data-page="joints">
@@ -238,6 +248,7 @@
       </aside>
     </main>
 
+    <nav class="phone-bar" id="phoneBar" aria-label="Panels"></nav>
     <div class="tooltip" id="tooltip" role="tooltip"></div>
     <div class="toasts" id="toasts"></div>
     <datalist id="topicList"></datalist>

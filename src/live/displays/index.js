@@ -40,6 +40,7 @@ export class DisplayManager extends EventTarget {
       world: this.layer,
       paused: () => this.paused,
       requestSave: () => this.emit('save'), // a display changed its own config (e.g. locked a pose)
+      configChanged: (d) => this.dispatchEvent(new CustomEvent('config', { detail: d })), // ... and its settings should show it
       framesChanged: () => this.emit('frames'), // a display's frame names changed
     };
     this.items = [];

@@ -4,6 +4,7 @@
  *
  * The VideoDisplay sends {canvas} (an OffscreenCanvas) once, then {play: url, id} or {stop: true}
  * or {clear: true}. This answers {id, frame: [width, height]} for each frame drawn, and
+ * {id, bitmap} about {floor} ms apart while that's set (> 0: the picture laid on the floor), and
  * {id, done: true, error, network} when a stream ends (error: why, if it failed; network: it
  * couldn't be fetched at all, e.g. the camera doesn't allow other sites to read it).
  */
@@ -52,6 +53,8 @@ async function* mjpegFrames(reader, boundary) {
 
 let ctx = null;
 let current = null; // { id, ctrl } of the stream playing
+let floorEvery = 0; // ms between frames shared for the floor picture (0: none)
+let floorAt = 0;
 
 async function play(url, id) {
   const ctrl = new AbortController();
@@ -84,6 +87,11 @@ async function play(url, id) {
         }
         ctx.drawImage(bmp, 0, 0);
         self.postMessage({ id, frame: [c.width, c.height] });
+        if (floorEvery > 0 && performance.now() - floorAt >= floorEvery) {
+          floorAt = performance.now();
+          self.postMessage({ id, bitmap: bmp }, [bmp]); // the page closes it
+          continue;
+        }
       }
       bmp.close();
     }
@@ -127,6 +135,7 @@ async function play(url, id) {
 
 self.onmessage = ({ data: m }) => {
   if (m.canvas) ctx = m.canvas.getContext('2d');
+  if ('floor' in m) floorEvery = m.floor;
   if (m.stop || m.play) {
     current?.ctrl.abort();
     current = null;

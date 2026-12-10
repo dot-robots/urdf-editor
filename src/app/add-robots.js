@@ -181,13 +181,16 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
   );
 
   // ---- samples ----
-  const samples = $('samplesMenu');
-  for (const s of SAMPLES) {
-    const b = document.createElement('button');
-    b.setAttribute('role', 'menuitem');
-    b.innerHTML = `<strong>${s.title}</strong><small>${s.blurb}</small>`;
-    b.addEventListener('click', () => addRobot({ text: s.text, label: `sample · ${s.title}` }));
-    samples.appendChild(b);
+  // In the Add menu, and in the robots panel's Examples.
+  for (const [list, role] of [[$('samplesMenu'), 'menuitem'], [$('examplesList'), null]]) {
+    for (const s of SAMPLES) {
+      const b = document.createElement('button');
+      if (role) b.setAttribute('role', role);
+      b.className = role ? '' : 'example-item';
+      b.innerHTML = `<strong>${s.title}</strong><small>${s.blurb}</small>`;
+      b.addEventListener('click', () => addRobot({ text: s.text, label: `example · ${s.title}` }));
+      list.appendChild(b);
+    }
   }
 
   Object.assign(actions, {

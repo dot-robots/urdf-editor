@@ -180,6 +180,7 @@ function setTab(tab) {
   for (const b of $('tabs').children) b.classList.toggle('active', b.dataset.tab === tab);
   for (const p of document.querySelectorAll('.tab-page')) p.hidden = p.dataset.page !== tab;
   saveSettings();
+  syncPhoneBar();
 }
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]');
@@ -187,7 +188,62 @@ $('tabs').addEventListener('click', (e) => {
 });
 
 // ---- workspaces --------------------------------------------------------------------------------------------
-const WS_TABS = { model: ['joints', 'view'], live: ['robots', 'displays', 'view'] };
+const WS_TABS = { model: ['joints', 'view'], live: ['displays', 'view'] };
+const LEFT_TABS = { model: ['robots', 'urdf'], live: ['robots', 'tags'] };
+
+/** The left panel's tab: the robots, the URDF editor (Edit URDF) or the AprilTags (Live view). */
+function setLeftTab(tab) {
+  const ws = state.workspace;
+  if (!LEFT_TABS[ws].includes(tab)) tab = LEFT_TABS[ws][0];
+  settings.leftTabs[ws] = tab;
+  for (const b of $('leftTabs').querySelectorAll('[data-ltab]')) b.classList.toggle('active', b.dataset.ltab === tab);
+  for (const p of document.querySelectorAll('.left-page')) p.hidden = p.dataset.lpage !== tab;
+  saveSettings();
+  syncPhoneBar();
+  if (tab === 'tags') live.renderTagsPage();
+}
+app.setLeftTab = setLeftTab;
+
+// ---- phones: a bar at the bottom opens the panels as sheets (see base.css) --------------------------------------
+const PHONE_TABS = [
+  ['left', 'robots', 'Robots'],
+  ['left', 'urdf', 'URDF', 'model'],
+  ['left', 'tags', 'Tags', 'live'],
+  ['right', 'joints', 'Joints', 'model'],
+  ['right', 'displays', 'Displays', 'live'],
+  ['right', 'view', 'View'],
+];
+for (const [panel, tab, label, only] of PHONE_TABS) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = label;
+  Object.assign(b.dataset, { panel, tab }, only ? { only } : {});
+  $('phoneBar').appendChild(b);
+}
+function syncPhoneBar() {
+  const sheet = $('layout').dataset.sheet;
+  const ws = state.workspace;
+  for (const b of $('phoneBar').children) {
+    const open = b.dataset.panel === sheet && (sheet === 'left' ? settings.leftTabs[ws] : settings.tabs[ws]) === b.dataset.tab;
+    b.classList.toggle('active', open);
+  }
+}
+$('phoneBar').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const layout = $('layout');
+  if (b.classList.contains('active')) delete layout.dataset.sheet; // its button again: close it
+  else {
+    layout.dataset.sheet = b.dataset.panel;
+    if (b.dataset.panel === 'left') setLeftTab(b.dataset.tab);
+    else setTab(b.dataset.tab);
+  }
+  syncPhoneBar();
+});
+$('leftTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ltab]');
+  if (b) setLeftTab(b.dataset.ltab);
+});
 const cameraViews = {}; // each workspace keeps its own camera
 
 function setWorkspace(ws, { initial = false } = {}) {
@@ -208,6 +264,7 @@ function setWorkspace(ws, { initial = false } = {}) {
   state.hover = null;
   tooltip.hide();
   setTab(WS_TABS[ws].includes(settings.tabs[ws]) ? settings.tabs[ws] : WS_TABS[ws][0]);
+  setLeftTab(settings.leftTabs[ws]);
   updateHint();
   model.enter(ws);
   live.robotsPanel.render();
@@ -223,6 +280,7 @@ function editRobot(e, pick = null) {
   if (!e) return;
   robots.setActive(e.id);
   setWorkspace('model');
+  setLeftTab('urdf');
   model.edit(e, pick);
 }
 
@@ -299,6 +357,7 @@ async function boot() {
     },
   });
   model.setup();
+  setupSideWidth();
   setupKeys();
   live.setup();
   setupWorkspaces();
@@ -368,3 +427,40 @@ window.dotViewer = {
   setWorkspace,
   setTheme: theme.set,
 };
+
+/** The side panel's left edge drags to make it wider or narrower (kept in this browser). */
+function setupSideWidth() {
+  const layout = $('layout');
+  const grip = $('sideGrip');
+  const apply = () => {
+    if (settings.sideWidth) layout.style.setProperty('--side-w', `${settings.sideWidth}px`);
+    else layout.style.removeProperty('--side-w');
+  };
+  apply();
+  grip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add('dragging');
+    const right = layout.getBoundingClientRect().right;
+    const move = (ev) => {
+      // Leave the 3D view (and the URDF editor, when it's open) some room.
+      const editor = $('editorPane')?.getBoundingClientRect().width || 0;
+      const max = Math.max(260, layout.clientWidth - editor - 320);
+      settings.sideWidth = Math.round(Math.min(Math.max(right - ev.clientX, 260), max));
+      apply();
+    };
+    const up = () => {
+      grip.classList.remove('dragging');
+      grip.removeEventListener('pointermove', move);
+      saveSettings();
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up, { once: true });
+  });
+  grip.addEventListener('dblclick', () => {
+    settings.sideWidth = null;
+    apply();
+    saveSettings();
+  });
+}

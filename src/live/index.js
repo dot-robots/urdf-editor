@@ -4,6 +4,7 @@ import { $, esc } from '../app/dom.js';
 import { STORE } from '../app/settings.js';
 import { RobotsPanel, DisplaysPanel } from './panels.js';
 import { SpotterDevices } from './devices.js';
+import { printTags, parseIds } from './apriltags/tag36h11.js';
 
 /**
  * app: the shared objects (settings, viewer, robots, frames, displays, hub, backend, toast, state,
@@ -16,7 +17,10 @@ export function createLive(app) {
   // ---- the Robots and Displays tabs -------------------------------------------------------------------
   const robotsPanel = new RobotsPanel($('robotList'), {
     robots,
-    onActivate: (e) => robots.setActive(e.id),
+    onActivate(e) {
+      robots.setActive(e.id);
+      if (document.documentElement.dataset.ws === 'model') app.setLeftTab('urdf');
+    },
     onFocus(e) {
       if (e.view) viewer.frame(true, [e.view]);
     },
@@ -41,6 +45,7 @@ export function createLive(app) {
 
   const displaysPanel = new DisplaysPanel($('displayList'), $('addDisplayMenu'), {
     displays,
+    onOpenTags: () => app.setLeftTab('tags'),
     onAdd(type) {
       const cfg = {};
       if (type === 'trail' || type === 'axes') {
@@ -51,6 +56,37 @@ export function createLive(app) {
       return displays.add(type, cfg);
     },
   });
+
+  displays.addEventListener('config', (e) => displaysPanel.refreshBody(e.detail.id));
+
+  // ---- the AprilTags tab: the AprilTags display's tags and Spotter's tag settings, and printing tags ----
+  function renderTagsPage() {
+    const host = $('tagsPage');
+    if (host.hidden) return;
+    const d = displays.items.find((x) => x.constructor.type === 'apriltags');
+    if (d && host.dataset.display === d.id && d.ui?.el?.isConnected && host.contains(d.ui.el)) return; // already shown
+    host.dataset.display = d?.id || '';
+    const size = Math.round(1000 * (Number(d?.pi?.cfg?.tag_size) || 0.1));
+    host.innerHTML = `<div class="tags-print">
+        <label class="field"><span>Print tags</span><input type="text" class="tp-ids" value="0-3" title="IDs: 0-3, 7…"></label>
+        <label class="field"><span>Size (mm)</span><input type="number" class="tp-size" min="10" max="180" value="${size}"></label>
+        <button class="btn small" type="button">Print…</button>
+      </div>
+      <p class="field-help">Tag 0 marks the world (tape it to the floor). Give each robot its own tag, then pick the robot next to the tag below.</p>
+      ${d ? '<div class="tags-body"></div>' : `<div class="list-empty">Nothing is reading tags yet.<br><button class="btn btn-primary" type="button" data-add-tags>Show Spotter's tags</button></div>`}`;
+    host.querySelector('.tags-print .btn').addEventListener('click', () => {
+      const ids = parseIds(host.querySelector('.tp-ids').value);
+      const mm = Number(host.querySelector('.tp-size').value);
+      if (!ids.length || !(mm >= 10)) return toast('Give some tag IDs (e.g. 0-3) and a size in mm.', true);
+      if (!printTags(ids, mm)) toast('The browser blocked the new tab: allow pop-ups for the viewer.', true);
+    });
+    host.querySelector('[data-add-tags]')?.addEventListener('click', () => {
+      displays.add('apriltags', { topic: 'ceiling_cam/tags' });
+      renderTagsPage();
+    });
+    if (d) d.renderSettings(host.querySelector('.tags-body'));
+  }
+  displays.addEventListener('list', () => renderTagsPage());
 
   /** The link furthest from the root: the arm's tool, say. New trails and axes start there. */
   function deepestLink(model) {
@@ -118,7 +154,9 @@ export function createLive(app) {
       } catch {
         /* invalid URL */
       }
-      $('mqttLabel').textContent = s === 'connected' ? `MQTT · ${host}` : s === 'connecting' ? 'MQTT · connecting…' : 'MQTT';
+      // The address goes in its own span: a phone's narrow top bar shows just "MQTT" and the dot.
+      const where = s === 'connected' ? host : s === 'connecting' ? 'connecting…' : '';
+      $('mqttLabel').replaceChildren('MQTT', ...(where ? [Object.assign(document.createElement('span'), { className: 'wide-only', textContent: ` · ${where}` })] : []));
       // (A Spotter holds a new device's login while it asks the teacher.)
       const stillTrying = hub.attempts > 1 ? ' Still trying: is the address right? (A Spotter asks the teacher before a new device joins.)' : '';
       $('mqttStatus').textContent = { connected: `Connected to ${host}`, connecting: `Connecting to ${host}…${stillTrying}`, error: `Error: ${hub.error}`, disconnected: 'Not connected' }[s];
@@ -258,6 +296,7 @@ export function createLive(app) {
   return {
     robotsPanel,
     displaysPanel,
+    renderTagsPage,
     view,
     key,
     assignTag,
@@ -265,7 +304,7 @@ export function createLive(app) {
     setup: setupMqtt,
     /** The server (or this browser) said how things were set up. */
     load(config) {
-      $('mqttUrlHelp').textContent = backend.server
+      $('mqttUrlHelp').textContent = backend.server && backend.info.bridge !== false
         ? `Leave empty to use the viewer's built-in bridge to the broker at ${backend.info.broker}.`
         : 'Your broker needs a WebSocket listener (Mosquitto: "listener 9001" + "protocol websockets").';
       $('mqttUrl').placeholder = backend.defaultMqttUrl();

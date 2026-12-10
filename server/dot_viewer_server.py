@@ -11,7 +11,9 @@ Runs on the robot computer (e.g. a Raspberry Pi) and:
     serves the meshes/textures they reference (package://, file://, relative),
   * can save edited URDFs back to disk (only files already in the robot list),
   * bridges MQTT-over-WebSocket at ``/mqtt`` to a normal TCP MQTT broker, so a
-    stock mosquitto works without enabling its websockets listener.
+    stock mosquitto works without enabling its websockets listener (``--broker none``
+    turns it off: on a Spotter, whose gate asks the teacher about each new device, the
+    bridge would make every browser look like the Pi itself).
 
 Standard library only: ``python3 dot_viewer_server.py`` is all it takes.
 
@@ -386,6 +388,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/mqtt" and self.headers.get("Upgrade", "").lower() == "websocket":
+            if self.broker is None:
+                return self.send_error_json(404, "no MQTT bridge here (--broker none): connect to the broker's own WebSocket port")
             return self.handle_websocket()
         if path.startswith("/api/"):
             return self.api("GET", path)
@@ -413,8 +417,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({
                     "server": "dot-viewer",
                     "version": VERSION,
-                    "bridge": True,
-                    "broker": f"{self.broker[0]}:{self.broker[1]}",
+                    "bridge": self.broker is not None,
+                    "broker": f"{self.broker[0]}:{self.broker[1]}" if self.broker else None,
                     "readOnly": self.read_only,
                     "configPath": str(self.config.path),
                     "xacro": bool(shutil.which("xacro")),
@@ -631,14 +635,16 @@ def main():
     ap.add_argument("--web-root", default=str(here.parent / "dist"), help="built viewer folder (default: ../dist)")
     ap.add_argument("--config", default=str(Path.home() / ".config" / "dot_viewer" / "config.json"),
                     help="scene config file (default: ~/.config/dot_viewer/config.json)")
-    ap.add_argument("--broker", default="localhost:1883", help="MQTT broker for the /mqtt bridge (default: localhost:1883)")
+    ap.add_argument("--broker", default="localhost:1883",
+                    help="MQTT broker for the /mqtt bridge, or none for no bridge: browsers then use the broker's "
+                         "WebSocket port, <this host>:9001 (default: localhost:1883)")
     ap.add_argument("--read-only", action="store_true", help="don't allow saving config or URDF files")
     ap.add_argument("--quiet", action="store_true", help="only log errors")
     args = ap.parse_args()
 
     Handler.config = ConfigStore(Path(args.config).expanduser())
     Handler.web_root = Path(args.web_root).expanduser().resolve()
-    Handler.broker = parse_host_port(args.broker, 1883)
+    Handler.broker = None if args.broker.lower() in ("", "none") else parse_host_port(args.broker, 1883)
     Handler.read_only = args.read_only
     Handler.quiet = args.quiet
 
@@ -648,7 +654,10 @@ def main():
     print(f"Dot Robots viewer on http://{shown}:{args.port}")
     print(f"  web root : {Handler.web_root}{'' if (Handler.web_root / 'index.html').is_file() else '  (missing: run npm run build)'}")
     print(f"  config   : {Handler.config.path}")
-    print(f"  MQTT     : ws://<this host>:{args.port}/mqtt  ->  {Handler.broker[0]}:{Handler.broker[1]}")
+    if Handler.broker:
+        print(f"  MQTT     : ws://<this host>:{args.port}/mqtt  ->  {Handler.broker[0]}:{Handler.broker[1]}")
+    else:
+        print("  MQTT     : no bridge: browsers connect to ws://<this host>:9001")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

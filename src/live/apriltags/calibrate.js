@@ -17,6 +17,8 @@ export function boardSquare(cols, rows, paper) {
   return Math.max(5, Math.floor(Math.min((w - 2 * MARGIN) / (cols + 1), (h - 2 * MARGIN) / (rows + 1))));
 }
 
+const MIRROR_KEY = 'dot-viewer:calibrate-mirror';
+
 /** A print-ready page with the chessboard at exact size, in a new tab. */
 export function printBoard(cols, rows, square, paper) {
   const [w, h] = PAPER[paper] || PAPER.A4;
@@ -137,7 +139,7 @@ class CalibrationDialog {
         <label class="check cal-wide"><input type="checkbox" data-k="wide" ${b.wide ? 'checked' : ''}/><span class="checkbox"></span><span>Very wide lens (over 100°, e.g. Camera Module 3 Wide): fit one more distortion term</span></label>
       </div>
       <div class="cal-main" hidden>
-        <div class="cal-pic"><img alt="What the camera sees"><p class="cal-nopic">Waiting for the camera's picture…</p><p class="cal-caption"></p></div>
+        <div class="cal-pic"><img alt="What the camera sees"><button type="button" class="btn cal-mirror" title="Show the picture like a mirror, so it moves the way you do when you face the camera">Mirror</button><p class="cal-nopic">Waiting for the camera's picture…</p><p class="cal-caption"></p></div>
         <div class="cal-side">
           <div class="cal-run">
             <p class="cal-instr"></p>
@@ -166,6 +168,7 @@ class CalibrationDialog {
       msg: $('.cal-msg'),
       main: $('.cal-main'),
       img: $('.cal-pic img'),
+      mirror: $('.cal-mirror'),
       nopic: $('.cal-nopic'),
       caption: $('.cal-caption'),
       run: $('.cal-run'),
@@ -184,6 +187,20 @@ class CalibrationDialog {
       error: $('.cal-error'),
       actions: $('.cal-actions'),
     };
+    // Mirrored (the default): moving the board right moves it right on screen, as in a mirror.
+    // The Pi's instructions name the picture's own sides, so "left" and "right" swap with it.
+    this.mirrored = localStorage.getItem(MIRROR_KEY) !== 'no';
+    const applyMirror = () => {
+      this.el.img.classList.toggle('mirrored', this.mirrored);
+      this.el.mirror.setAttribute('aria-pressed', String(this.mirrored));
+    };
+    applyMirror();
+    this.el.mirror.addEventListener('click', () => {
+      this.mirrored = !this.mirrored;
+      localStorage.setItem(MIRROR_KEY, this.mirrored ? 'yes' : 'no');
+      applyMirror();
+      this.render();
+    });
     $('.cal-x').addEventListener('click', () => this.requestClose());
     dlg.addEventListener('cancel', (e) => {
       e.preventDefault(); // Esc: the same as the close button (it may need to ask first)
@@ -346,24 +363,32 @@ class CalibrationDialog {
     el.msg.className = `cal-msg${error || /^Couldn't|^Calibrating needs/.test(msg) ? ' cal-msg--error' : /^Saved/.test(msg) ? ' cal-msg--ok' : ''}`;
   }
 
+  /** The Pi's words for the picture's sides, as shown: swapped when it's mirrored. */
+  lr(text) {
+    if (!this.mirrored) return text;
+    const swap = { left: 'right', right: 'left', Left: 'Right', Right: 'Left' };
+    return text.replace(/\b(left|right|Left|Right)\b/g, (w) => swap[w]);
+  }
+
   renderRun(st) {
     const el = this.el;
-    if (el.instr.textContent !== st.instruction) el.instr.textContent = st.instruction || '';
+    const instr = this.lr(st.instruction || '');
+    if (el.instr.textContent !== instr) el.instr.textContent = instr;
     el.hint.textContent = st.hint || '';
     el.hint.className = `cal-hint${st.found ? '' : ' cal-hint--lost'}`;
     el.still.style.width = `${Math.round(100 * (st.still || 0))}%`;
-    el.event.textContent = st.event || '';
+    el.event.textContent = this.lr(st.event || '');
     el.caption.textContent = 'Green: the parts of the picture covered so far. Dashed box: where to put the board next.';
     const need = st.views < st.min_views ? `${st.min_views - st.views} more needed` : st.views < st.good_views ? `${st.good_views}+ is better` : 'plenty';
     el.counts.innerHTML = `<div><b>${st.views}</b> view${st.views === 1 ? '' : 's'} <span>(${esc(need)})</span></div>
       <div class="cal-cover" title="How much of the picture the board has covered"><span>Covered</span><div class="cal-meter"><i style="width:${Math.round(100 * st.coverage)}%"></i></div><b>${Math.round(100 * st.coverage)} %</b></div>
       <div><b>${st.tilted}</b> tilted</div>`;
-    const key = JSON.stringify(st.steps);
+    const key = JSON.stringify(st.steps) + this.mirrored;
     if (key !== this.stepsKey) {
       this.stepsKey = key;
       const icon = { done: '✓', skipped: '–', current: '›', todo: '' };
       el.steps.innerHTML = (st.steps || [])
-        .map((s) => `<li class="cal-step cal-step--${s.state}"><i>${icon[s.state] ?? ''}</i>${esc(s.label)}${s.state === 'skipped' ? ' <span>(skipped)</span>' : ''}</li>`)
+        .map((s) => `<li class="cal-step cal-step--${s.state}"><i>${icon[s.state] ?? ''}</i>${esc(this.lr(s.label))}${s.state === 'skipped' ? ' <span>(skipped)</span>' : ''}</li>`)
         .join('');
     }
   }

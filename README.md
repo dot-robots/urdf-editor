@@ -77,9 +77,14 @@ npm run build                          # -> dist/
 python3 server/dot_viewer_server.py    # http://<robot>.local:8080
 ```
 
-Options: `--port 8080`, `--broker localhost:1883` (MQTT broker for the bridge),
-`--config ~/.config/dot_viewer/config.json` (robots, displays, MQTT URL),
-`--web-root dist`, `--host 127.0.0.1` (this machine only), `--read-only` (no saving).
+Options: `--port 8080`, `--broker localhost:1883` (MQTT broker for the bridge; `none`: no
+bridge, browsers connect to `ws://<this host>:9001`), `--config ~/.config/dot_viewer/config.json`
+(robots, displays, MQTT URL), `--web-root dist`, `--host 127.0.0.1` (this machine only),
+`--read-only` (no saving).
+
+On a Spotter, use `--broker none`. Spotter asks the teacher about each new device, and through
+the bridge every browser would look like the Spotter itself; without it, browsers connect to
+Spotter's own WebSocket port, so each one is asked about.
 
 To start it at boot, use [`server/dot-viewer.service`](server/dot-viewer.service) (instructions
 inside). To find meshes referenced with `package://`, the server looks in the URDF's own

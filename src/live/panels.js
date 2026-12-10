@@ -283,10 +283,11 @@ function tagLinkOptions(e) {
 
 // ---------------------------------------------------------------------------------------------
 export class DisplaysPanel extends RowList {
-  constructor(el, menuEl, { displays, onAdd }) {
+  constructor(el, menuEl, { displays, onAdd, onOpenTags }) {
     super(el);
     this.displays = displays;
     this.onAdd = onAdd;
+    this.onOpenTags = onOpenTags;
     for (const T of DISPLAY_TYPES) {
       const b = document.createElement('button');
       b.innerHTML = `<strong>${esc(T.label)}</strong><small>${esc(T.description)}</small>`;
@@ -300,6 +301,12 @@ export class DisplaysPanel extends RowList {
       });
       menuEl.appendChild(b);
     }
+  }
+
+  /** Redraw a display's open settings (changed from elsewhere: a card resized). Not while one of its fields is being edited. */
+  refreshBody(id) {
+    const r = this.rows.get(id);
+    if (r?.expanded && !r.body.contains(document.activeElement)) this.renderBody(r);
   }
 
   bind(r, id) {
@@ -351,7 +358,11 @@ export class DisplaysPanel extends RowList {
       this.renderHead(r, d);
     });
     const extra = r.body.querySelector('.display-extra');
-    if (d.renderSettings) d.renderSettings(extra); // e.g. the AprilTag display's list of tags
+    if (T.type === 'apriltags') {
+      // Its tags and Spotter's tag settings: the AprilTags tab, where there's room for them.
+      extra.innerHTML = '<p class="field-help">The tags, which robot each is on, and Spotter\'s tag settings: <button class="linkish" type="button">the AprilTags tab</button>.</p>';
+      extra.querySelector('button').addEventListener('click', () => this.onOpenTags?.());
+    } else if (d.renderSettings) d.renderSettings(extra); // e.g. the camera's lens
     else extra.remove();
     const actions = r.body.lastElementChild;
     const btn = (html, title, fn, cls = '') => {

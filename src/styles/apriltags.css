@@ -66,6 +66,9 @@
 .cal-main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 18px; align-items: start; }
 .cal-pic { position: relative; }
 .cal-pic img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #111; border-radius: 12px; }
+.cal-pic img.mirrored { transform: scaleX(-1); }
+.cal-mirror { position: absolute; top: 8px; right: 8px; z-index: 1; height: 30px; padding: 3px 12px 0; background: rgba(255, 255, 255, 0.9); }
+.cal-mirror[aria-pressed='true'] { background: var(--black); color: var(--white); border-color: var(--black); }
 .cal-nopic { position: absolute; inset: 0 0 auto 0; aspect-ratio: 16 / 9; display: grid; place-items: center; margin: 0 !important; color: #ddd !important; background: rgba(0, 0, 0, 0.55); border-radius: 12px; font-size: 14px; }
 .cal-caption { font-size: 12px; color: var(--ink-3) !important; margin: 6px 2px 0 !important; }
 .cal-side { min-width: 0; }

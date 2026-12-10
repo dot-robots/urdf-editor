@@ -395,7 +395,10 @@ export function createModel(app) {
 
   function setupLayout() {
     const layout = $('layout');
-    const applyWidth = () => layout.style.setProperty('--editor-w', `${settings.editorWidth}px`);
+    const applyWidth = () => {
+      layout.style.setProperty('--editor-w', `${settings.editorWidth}px`);
+      layout.style.setProperty('--left-live-w', `${settings.leftLiveWidth}px`);
+    };
     applyWidth();
     layout.classList.toggle('editor-collapsed', settings.editorCollapsed);
 
@@ -405,7 +408,9 @@ export function createModel(app) {
       splitter.classList.add('dragging');
       const move = (ev) => {
         const max = window.innerWidth - 320 - 280;
-        settings.editorWidth = Math.round(Math.min(Math.max(ev.clientX, 260), Math.max(max, 260)));
+        const w = Math.round(Math.min(Math.max(ev.clientX, 240), Math.max(max, 240)));
+        if (document.documentElement.dataset.ws === 'live') settings.leftLiveWidth = w;
+        else settings.editorWidth = w;
         applyWidth();
       };
       const up = () => {
