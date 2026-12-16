@@ -1,5 +1,5 @@
-// The Model workspace: one robot's URDF in the editor, its joints on sliders. The robot sits alone
-// at the origin and MQTT is ignored, so what you see is the file.
+// The URDF editor: one robot's URDF in the editor, its joints on sliders. The robot sits alone
+// at the origin, so what you see is the file.
 import { MOVABLE_TYPES } from '../urdf/parser.js';
 import { $, esc } from '../app/dom.js';
 import { download } from '../app/files.js';
@@ -7,12 +7,11 @@ import { createEditor } from './editor.js';
 import { JointPanel, sliderRange } from './joints.js';
 
 /**
- * app: the shared objects (settings, viewer, robots, backend, toast, state) plus, called later,
- * app.live (the other workspace), app.setWorkspace and app.showTooltip.
+ * app: the shared objects (settings, viewer, robots, backend, toast, state) plus app.showTooltip
+ * and app.updateHint.
  */
 export function createModel(app) {
   const { settings, saveSettings, viewer, robots, backend, toast, state } = app;
-  const inModel = () => state.workspace === 'model';
   let editorTarget = null; // what the editor cursor is on
 
   // ---- joints panel ---------------------------------------------------------------------------------
@@ -30,10 +29,9 @@ export function createModel(app) {
   let panelSignature = null;
 
   function setJoint(e, name, value) {
-    if (!e?.view || !settings.manual || robots.isLive(e)) return;
+    if (!e?.view || !settings.manual) return;
     const v = e.view.setValue(name, value);
     e.remembered.set(name, v);
-    robots.jointsChanged(e);
     if (e === robots.active) panel.refresh();
     if (state.hover) app.showTooltip();
   }
@@ -48,8 +46,7 @@ export function createModel(app) {
 
   function syncPanel(force = false) {
     const e = robots.active;
-    const live = !!e && robots.isLive(e);
-    panel.setSettings({ live, respectLimits: settings.respectLimits && !live });
+    panel.setSettings({ respectLimits: settings.respectLimits });
     const sig = jointSignature(e);
     if (force || sig !== panelSignature) {
       const scroll = $('jointList').scrollTop;
@@ -62,36 +59,13 @@ export function createModel(app) {
     }
     $('jointsRobot').textContent = e ? e.name : 'Joints';
     $('jointsRobot').title = e ? `Joints of ${e.name}` : '';
-    updateLiveBanner();
   }
-
-  /** Say so when live joint states are arriving but deliberately not shown. */
-  function updateLiveBanner() {
-    const e = robots.active;
-    const el = $('liveBanner');
-    if (!inModel() || !e || !robots.streaming(e)) {
-      el.hidden = true;
-      el.dataset.html = '';
-      return;
-    }
-    const hz = e.jointRate.hz;
-    const html = `<span class="state-dot on"></span><span><b>${esc(e.topics.joints)}</b> is live${hz ? ` (${hz < 10 ? hz.toFixed(1) : Math.round(hz)} Hz)` : ''}. It's ignored while you edit, so the sliders are yours.</span><button class="btn small" data-live="open">Open Live</button>`;
-    el.hidden = false;
-    if (el.dataset.html !== html) {
-      el.dataset.html = html;
-      el.innerHTML = html;
-    }
-  }
-  $('liveBanner').addEventListener('click', (ev) => {
-    if (ev.target.closest('[data-live="open"]')) app.setWorkspace('live');
-  });
-  setInterval(updateLiveBanner, 1000);
 
   function setupJointControls() {
     const modeSeg = $('modeSeg');
     const applyMode = () => {
       for (const b of modeSeg.children) b.classList.toggle('active', (b.dataset.mode === 'manual') === settings.manual);
-      viewer.manualMode = inModel() && settings.manual;
+      viewer.manualMode = settings.manual;
       panel.setSettings({ manual: settings.manual });
       $('zeroBtn').disabled = $('randomBtn').disabled = !settings.manual;
       app.updateHint();
@@ -131,9 +105,8 @@ export function createModel(app) {
 
     const eachIndependent = (fn) => {
       const e = robots.active;
-      if (!e?.view || robots.isLive(e)) return;
+      if (!e?.view) return;
       for (const name of e.view.values.keys()) fn(e, name, e.view.joints.get(name).data);
-      robots.jointsChanged(e);
       panel.refresh();
       if (state.hover) app.showTooltip();
     };
@@ -163,7 +136,6 @@ export function createModel(app) {
       if (dirty !== e.dirty) {
         e.dirty = dirty;
         updateEditorChrome();
-        app.live.robotsPanel.render();
       }
     },
     onCursor(target) {
@@ -221,8 +193,9 @@ export function createModel(app) {
     sel.innerHTML = robots.entries.map((x) => `<option value="${x.id}">${x.dirty ? '● ' : ''}${esc(x.name || x.path || 'robot')}</option>`).join('') || '<option>no robot</option>';
     sel.value = e?.id || '';
     sel.disabled = robots.entries.length < 2;
+    $('closeRobot').disabled = !e;
     $('robotName').textContent = e?.name || 'no robot';
-    document.title = !inModel() ? 'Live · Dot Robots Viewer' : e ? `${e.name} · Dot Robots Viewer` : 'Dot Robots · URDF Viewer';
+    document.title = e ? `${e.name} · Dot Robots URDF Editor` : 'Dot Robots · URDF Editor';
 
     const canSave = e?.source === 'path' && backend.server && !e.readOnly;
     $('saveBtn').hidden = !canSave;
@@ -262,6 +235,14 @@ export function createModel(app) {
   });
 
   $('editorRobot').addEventListener('change', (ev) => robots.setActive(ev.target.value));
+  $('closeRobot').addEventListener('click', () => {
+    const e = robots.active;
+    if (!e) return;
+    const ask = e.dirty ? `${e.name} has unsaved changes. Close it anyway?` : `Close ${e.name}?${e.source === 'path' ? ' (The URDF file is not deleted.)' : ''}`;
+    if (!confirm(ask)) return;
+    if (editorOwner === e) editorOwner = null;
+    robots.remove(e);
+  });
   $('robotChip').addEventListener('click', () => {
     if (settings.editorCollapsed) setCollapsed(false);
     $('editorRobot').focus();
@@ -356,7 +337,7 @@ export function createModel(app) {
   function applyEditorTarget() {
     const e = robots.active;
     for (const x of robots.entries) if (x !== e) x.view?.setEditorTarget(null);
-    if (!e?.view || !editorTarget || settings.editorCollapsed || !inModel()) {
+    if (!e?.view || !editorTarget || settings.editorCollapsed) {
       e?.view?.setEditorTarget(null);
       viewer.setFocus([]);
       return;
@@ -378,7 +359,6 @@ export function createModel(app) {
       toast(`Couldn't save: ${err.message}`, true);
     }
     updateEditorChrome();
-    app.live.robotsPanel.render();
   }
   $('saveBtn').addEventListener('click', () => saveRobot(robots.active));
 
@@ -397,7 +377,6 @@ export function createModel(app) {
     const layout = $('layout');
     const applyWidth = () => {
       layout.style.setProperty('--editor-w', `${settings.editorWidth}px`);
-      layout.style.setProperty('--left-live-w', `${settings.leftLiveWidth}px`);
     };
     applyWidth();
     layout.classList.toggle('editor-collapsed', settings.editorCollapsed);
@@ -409,8 +388,7 @@ export function createModel(app) {
       const move = (ev) => {
         const max = window.innerWidth - 320 - 280;
         const w = Math.round(Math.min(Math.max(ev.clientX, 240), Math.max(max, 240)));
-        if (document.documentElement.dataset.ws === 'live') settings.leftLiveWidth = w;
-        else settings.editorWidth = w;
+        settings.editorWidth = w;
         applyWidth();
       };
       const up = () => {
@@ -445,7 +423,7 @@ export function createModel(app) {
   robots.addEventListener('active', () => {
     switchEditorTo(robots.active);
     syncPanel(true);
-    if (inModel() && state.booted && robots.active?.view) viewer.frame(true); // a different robot to edit
+    if (state.booted && robots.active?.view) viewer.frame(true); // a different robot to edit
   });
   robots.addEventListener('rebuilt', (ev) => {
     const e = ev.detail;
@@ -471,7 +449,7 @@ export function createModel(app) {
     } else updateEditorChrome();
   });
 
-  // ---- the 3D view, while in Model ------------------------------------------------------------------------
+  // ---- the 3D view -------------------------------------------------------------------------------------------
   const view = {
     onClick(pick) {
       if (!pick) {
@@ -502,36 +480,15 @@ export function createModel(app) {
       setupJointControls();
       setupLayout();
     },
-    /** About to leave Model: apply the edit that's waiting for the typing to pause. */
-    flushParse,
-    /** Switched to (or away from) Model. */
-    enter(ws) {
-      viewer.manualMode = ws === 'model' && settings.manual;
-      panel.setHot(null);
-      applyEditorTarget();
-      syncPanel(true);
-      updateEditorChrome();
-    },
-    /** Open a robot here, optionally at the part that was double-clicked. */
-    edit(e, pick) {
-      if (pick) reveal(pick.kind === 'joint' ? 'joint' : 'link', pick.name);
-      else if (settings.editorCollapsed) setCollapsed(false);
-    },
+    /** Jump the editor to a link or joint (the viewer's double-click opens the editor at a part). */
+    reveal,
     setHot: (name) => panel.setHot(name),
-    /** The robot is being removed. */
-    forget(e) {
-      if (editorOwner === e) editorOwner = null;
-    },
     booted() {
       switchEditorTo(robots.active);
       syncPanel(true);
     },
     applyEditorTarget,
     setDark: (dark) => editor.setDark(dark),
-    syncEditorText,
-    textOf,
-    saveRobot,
-    downloadRobot,
     updateEditorChrome,
   };
 }

@@ -1,0 +1,29 @@
+# systemd unit for the Dot Robots URDF editor server.
+#
+# Install on the robot (adjust User and the paths to where the editor lives):
+#   sudo cp server/dot-urdf-editor.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now dot-urdf-editor
+#   journalctl -u dot-urdf-editor -f        # logs
+#
+# Then open http://<robot>.local:8081 from any device on the network. The viewer's
+# "Edit URDF" opens this port on the same host.
+
+[Unit]
+Description=Dot Robots URDF editor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dot
+WorkingDirectory=/home/dot/dot/urdf-editor
+# Source a ROS setup first if you want package:// lookups through ROS_PACKAGE_PATH /
+# AMENT_PREFIX_PATH and xacro expansion, e.g.:
+#   ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && exec python3 server/urdf_editor_server.py --port 8081'
+ExecStart=/usr/bin/python3 server/urdf_editor_server.py --port 8081
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

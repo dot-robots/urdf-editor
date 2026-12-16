@@ -372,8 +372,7 @@ body.dragging-files .drop-overlay { display: flex; }
 .picker-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
 
 /* ---------- small screens (phones): the 3D view, and the panels as sheets ---------- */
-/* The 3D view fills the screen. A bar at the bottom opens a panel (robots, URDF, tags, joints,
-   displays, view) as a sheet over the lower part of the view; its button again closes it. The top
+/* The 3D view fills the screen. A bar at the bottom opens a panel (URDF, joints, view) as a sheet over the lower part of the view; its button again closes it. The top
    bar keeps to one line: shorter labels, and it scrolls sideways itself (never the page) if it must. */
 .phone-bar { display: none; }
 @media (max-width: 820px) {
@@ -546,18 +545,7 @@ button.robot-chip:hover { border-color: var(--ink-3); }
 [data-theme='dark'] .icon-btn.floating { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
 
 
-/* ---------- workspaces: Model (URDF editing) and Live (the world, from MQTT) ---------- */
-html[data-ws='model'] [data-only='live'],
-html[data-ws='live'] [data-only='model'] { display: none !important; }
-.ws-switch { flex: none; margin: 0 0 0 16px; }
-.ws-switch button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 78px; padding: 7px 16px 4px; }
-.ws-switch .state-dot { margin-top: -3px; }
-.ws-switch .state-dot:not(.on):not(.busy):not(.err) { display: none; }
-.ws-switch + .robot-chip { margin-left: 4px; }
-html[data-ws='live'] .layout { grid-template-columns: var(--left-live-w, 320px) 6px minmax(0, 1fr) var(--side-w); }
-html[data-ws='live'] .layout.editor-collapsed { grid-template-columns: 0 0 minmax(0, 1fr) var(--side-w); }
-
-/* ---------- the left panel: robots (and examples), the URDF editor, the AprilTags ---------- */
+/* ---------- the left panel: the URDF editor ---------- */
 .left-panel.editor-pane {
   background: var(--surface-2); border-right: 1px solid var(--line);
   padding: 10px; gap: 10px;
@@ -571,20 +559,6 @@ html[data-ws='live'] .layout.editor-collapsed { grid-template-columns: 0 0 minma
 }
 .left-page[hidden] { display: none; }
 .urdf-page { padding: 0; gap: 0; overflow: hidden; }
-.examples { margin-top: 6px; }
-.examples summary { cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); padding: 6px 2px; }
-.examples-list { display: flex; flex-direction: column; gap: 4px; }
-.example-item { text-align: left; border: 1px solid var(--line); border-radius: 10px; background: var(--white); padding: 8px 10px 6px; display: flex; flex-direction: column; gap: 2px; color: var(--ink); }
-.example-item:hover { border-color: var(--black); }
-.example-item small { color: var(--ink-3); font-size: 12px; }
-.tags-print { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
-.tags-print .field { flex: 1 1 90px; margin: 0; }
-.tags-print .btn { height: 34px; }
-html[data-ws='model'] .overlays { display: none; }
-@media (max-width: 820px) {
-  .ws-switch { margin-left: 2px; }
-  .ws-switch button { min-width: 0; padding: 7px 8px 4px; }
-}
 @media (max-width: 400px) {
   .topbar .brand { display: none; } /* a small phone: the buttons need the room */
 }

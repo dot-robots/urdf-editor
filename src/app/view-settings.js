@@ -1,7 +1,7 @@
-// The View tab: what's drawn on the robots (both workspaces).
+// The View tab: what's drawn on the robot.
 import { $ } from './dom.js';
 
-export function setupViewSettings({ settings, saveSettings, robots, viewer, onFrames, onMarkerScale }) {
+export function setupViewSettings({ settings, saveSettings, robots, viewer, onMarkerScale }) {
   const toggles = {
     showLinks: 'links',
     showJoints: 'joints',
@@ -17,16 +17,9 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onFr
       settings.display[key] = el.checked;
       robots.setDisplay({ [key]: el.checked });
       viewer.hoverDirty = true;
-      if (key === 'frames') onFrames();
       saveSettings();
     });
   }
-  $('showTags').checked = settings.tags;
-  $('showTags').addEventListener('change', (e) => {
-    settings.tags = e.target.checked;
-    robots.showTagMarkers(); // and the AprilTags display reads it as it draws
-    saveSettings();
-  });
   $('showGrid').checked = settings.grid;
   $('showGrid').addEventListener('change', (e) => {
     settings.grid = e.target.checked;

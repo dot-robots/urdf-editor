@@ -1,21 +1,17 @@
 #!/usr/bin/env python3
 """
-Dot Robots viewer server.
+Dot Robots URDF editor server.
 
 Runs on the robot computer (e.g. a Raspberry Pi) and:
 
-  * serves the built viewer (``dist/``),
-  * keeps the shared scene config (robot list, displays, MQTT settings) in a JSON
-    file, so every browser that opens the viewer sees the same robots,
+  * serves the built editor (``dist/``),
+  * keeps the editor's list of open URDFs in a JSON file, so every browser that
+    opens the editor sees the same list,
   * reads URDF files by path (expanding .xacro if ``xacro`` is installed) and
     serves the meshes/textures they reference (package://, file://, relative),
-  * can save edited URDFs back to disk (only files already in the robot list),
-  * bridges MQTT-over-WebSocket at ``/mqtt`` to a normal TCP MQTT broker, so a
-    stock mosquitto works without enabling its websockets listener (``--broker none``
-    turns it off: on a Spotter, whose gate asks the teacher about each new device, the
-    bridge would make every browser look like the Pi itself).
+  * saves edited URDFs back to disk (only files already in the editor's list).
 
-Standard library only: ``python3 dot_viewer_server.py`` is all it takes.
+Standard library only: ``python3 urdf_editor_server.py`` is all it takes.
 
 There is no authentication. It is meant for a robot's local network; use
 ``--host 127.0.0.1`` to keep it on this machine or ``--read-only`` to disable
@@ -26,14 +22,12 @@ element) and mesh/texture files inside the packages those URDFs use.
 import argparse
 import base64
 import email.utils
-import hashlib
 import json
 import mimetypes
 import os
 import re
 import shutil
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
@@ -52,16 +46,12 @@ ASSET_SUFFIXES = {
 }
 MAX_URDF_BYTES = 20 * 1024 * 1024
 MAX_BODY_BYTES = 25 * 1024 * 1024
-MAX_WS_FRAME = 64 * 1024 * 1024
 SKIP_DIRS = {".git", "node_modules", "build", "install", "log", "devel", "__pycache__", ".cache", "venv", ".venv"}
-WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"  # RFC 6455 magic string
 ROBOT_RE = re.compile(rb"<robot[\s>/]")
 
 DEFAULT_CONFIG = {
     "version": VERSION,
     "robots": [],
-    "displays": [],
-    "mqtt": {"url": "", "autoConnect": True},
     "packagePaths": [],
 }
 
@@ -337,13 +327,12 @@ def find_urdfs(roots, limit=300, budget_s=4.0):
 # --------------------------------------------------------------------------------------
 
 class Handler(SimpleHTTPRequestHandler):
-    server_version = "DotViewer/1"
+    server_version = "DotUrdfEditor/1"
     protocol_version = "HTTP/1.1"
 
     # set by main()
     config: ConfigStore = None
     web_root: Path = None
-    broker = ("localhost", 1883)
     read_only = False
     quiet = False
 
@@ -387,14 +376,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
-        if path == "/mqtt" and self.headers.get("Upgrade", "").lower() == "websocket":
-            if self.broker is None:
-                return self.send_error_json(404, "no MQTT bridge here (--broker none): connect to the broker's own WebSocket port")
-            return self.handle_websocket()
         if path.startswith("/api/"):
             return self.api("GET", path)
         if not (self.web_root / "index.html").is_file():
-            return self.send_error_json(503, f"viewer not built: run 'npm run build' (looked in {self.web_root})")
+            return self.send_error_json(503, f"editor not built: run 'npm run build' (looked in {self.web_root})")
         return super().do_GET()
 
     def do_HEAD(self):
@@ -415,10 +400,8 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if method == "GET" and path == "/api/info":
                 return self.send_json({
-                    "server": "dot-viewer",
+                    "server": "dot-urdf-editor",
                     "version": VERSION,
-                    "bridge": self.broker is not None,
-                    "broker": f"{self.broker[0]}:{self.broker[1]}" if self.broker else None,
                     "readOnly": self.read_only,
                     "configPath": str(self.config.path),
                     "xacro": bool(shutil.which("xacro")),
@@ -464,9 +447,9 @@ class Handler(SimpleHTTPRequestHandler):
     def save_urdf(self, p: Path):
         self.require_writable()
         if str(p) not in self.config.robot_paths():
-            raise ApiError(403, "only URDF files in the viewer's robot list can be saved")
+            raise ApiError(403, "only URDF files in the editor's list can be saved")
         if p.name.lower().endswith(".xacro"):
-            raise ApiError(400, "xacro files can't be saved from the viewer (it shows the expanded URDF)")
+            raise ApiError(400, "xacro files can't be saved from the editor (it shows the expanded URDF)")
         if not looks_like_urdf(p):
             raise ApiError(403, "the file on disk doesn't look like a URDF; refusing to overwrite it")
         body = self.read_body()
@@ -512,152 +495,29 @@ class Handler(SimpleHTTPRequestHandler):
         with target.open("rb") as f:
             shutil.copyfileobj(f, self.wfile, 256 * 1024)
 
-    # ---- MQTT over WebSocket bridge ----------------------------------------------------
-
-    def handle_websocket(self):
-        key = self.headers.get("Sec-WebSocket-Key")
-        if not key:
-            return self.send_error_json(400, "missing Sec-WebSocket-Key")
-        try:
-            broker = socket.create_connection(self.broker, timeout=5)
-            broker.settimeout(None)
-            broker.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        except OSError as exc:
-            return self.send_error_json(502, f"can't reach MQTT broker at {self.broker[0]}:{self.broker[1]}: {exc}")
-
-        accept = base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
-        protocols = [p.strip() for p in (self.headers.get("Sec-WebSocket-Protocol") or "").split(",") if p.strip()]
-        self.send_response(101, "Switching Protocols")
-        self.send_header("Upgrade", "websocket")
-        self.send_header("Connection", "Upgrade")
-        self.send_header("Sec-WebSocket-Accept", accept)
-        if protocols:
-            self.send_header("Sec-WebSocket-Protocol", "mqtt" if "mqtt" in protocols else protocols[0])
-        self.end_headers()
-        self.wfile.flush()
-        self.close_connection = True
-        if not self.quiet:
-            print(f"{self.address_string()} - MQTT bridge open -> {self.broker[0]}:{self.broker[1]}", file=sys.stderr)
-
-        sock = self.connection
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        send_lock = threading.Lock()
-        closed = threading.Event()
-
-        def ws_send(opcode, payload=b""):
-            n = len(payload)
-            if n < 126:
-                header = struct.pack("!BB", 0x80 | opcode, n)
-            elif n < 65536:
-                header = struct.pack("!BBH", 0x80 | opcode, 126, n)
-            else:
-                header = struct.pack("!BBQ", 0x80 | opcode, 127, n)
-            with send_lock:
-                sock.sendall(header + payload)
-
-        def broker_to_ws():
-            try:
-                while not closed.is_set():
-                    data = broker.recv(65536)
-                    if not data:
-                        break
-                    ws_send(0x2, data)
-            except OSError:
-                pass
-            finally:
-                closed.set()
-                try:
-                    ws_send(0x8, struct.pack("!H", 1001))
-                except OSError:
-                    pass
-                try:
-                    sock.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
-
-        threading.Thread(target=broker_to_ws, daemon=True).start()
-        rfile = self.rfile
-        try:
-            while not closed.is_set():
-                head = rfile.read(2)
-                if len(head) < 2:
-                    break
-                b1, b2 = head
-                opcode = b1 & 0x0F
-                length = b2 & 0x7F
-                if length == 126:
-                    length = struct.unpack("!H", rfile.read(2))[0]
-                elif length == 127:
-                    length = struct.unpack("!Q", rfile.read(8))[0]
-                if length > MAX_WS_FRAME:
-                    break
-                mask = rfile.read(4) if b2 & 0x80 else None
-                data = rfile.read(length)
-                if mask and length:
-                    m = int.from_bytes((mask * (length // 4 + 1))[:length], "big")
-                    data = (int.from_bytes(data, "big") ^ m).to_bytes(length, "big")
-                if opcode in (0x0, 0x1, 0x2):
-                    broker.sendall(data)
-                elif opcode == 0x8:
-                    try:
-                        ws_send(0x8, data[:2])
-                    except OSError:
-                        pass
-                    break
-                elif opcode == 0x9:
-                    ws_send(0xA, data)
-        except OSError:
-            pass
-        finally:
-            closed.set()
-            for s in (broker,):
-                try:
-                    s.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
-                s.close()
-            if not self.quiet:
-                print(f"{self.address_string()} - MQTT bridge closed", file=sys.stderr)
-
-
-def parse_host_port(text, default_port):
-    host, _, port = text.rpartition(":")
-    if not host:
-        return text, default_port
-    return host, int(port)
-
-
 def main():
     here = Path(__file__).resolve().parent
-    ap = argparse.ArgumentParser(description="Dot Robots URDF viewer server")
+    ap = argparse.ArgumentParser(description="Dot Robots URDF editor server")
     ap.add_argument("--host", default="0.0.0.0", help="address to listen on (default: all interfaces)")
-    ap.add_argument("--port", type=int, default=8080, help="HTTP port (default: 8080)")
-    ap.add_argument("--web-root", default=str(here.parent / "dist"), help="built viewer folder (default: ../dist)")
-    ap.add_argument("--config", default=str(Path.home() / ".config" / "dot_viewer" / "config.json"),
-                    help="scene config file (default: ~/.config/dot_viewer/config.json)")
-    ap.add_argument("--broker", default="localhost:1883",
-                    help="MQTT broker for the /mqtt bridge, or none for no bridge: browsers then use the broker's "
-                         "WebSocket port, <this host>:9001 (default: localhost:1883)")
+    ap.add_argument("--port", type=int, default=8081, help="HTTP port (default: 8081)")
+    ap.add_argument("--web-root", default=str(here.parent / "dist"), help="built editor folder (default: ../dist)")
+    ap.add_argument("--config", default=str(Path.home() / ".config" / "dot_urdf_editor" / "config.json"),
+                    help="the editor's list of open URDFs (default: ~/.config/dot_urdf_editor/config.json)")
     ap.add_argument("--read-only", action="store_true", help="don't allow saving config or URDF files")
     ap.add_argument("--quiet", action="store_true", help="only log errors")
     args = ap.parse_args()
 
     Handler.config = ConfigStore(Path(args.config).expanduser())
     Handler.web_root = Path(args.web_root).expanduser().resolve()
-    Handler.broker = None if args.broker.lower() in ("", "none") else parse_host_port(args.broker, 1883)
     Handler.read_only = args.read_only
     Handler.quiet = args.quiet
 
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     httpd.daemon_threads = True
     shown = "localhost" if args.host in ("0.0.0.0", "::") else args.host
-    print(f"Dot Robots viewer on http://{shown}:{args.port}")
+    print(f"Dot Robots URDF editor on http://{shown}:{args.port}")
     print(f"  web root : {Handler.web_root}{'' if (Handler.web_root / 'index.html').is_file() else '  (missing: run npm run build)'}")
     print(f"  config   : {Handler.config.path}")
-    if Handler.broker:
-        print(f"  MQTT     : ws://<this host>:{args.port}/mqtt  ->  {Handler.broker[0]}:{Handler.broker[1]}")
-    else:
-        print("  MQTT     : no bridge: browsers connect to ws://<this host>:9001")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

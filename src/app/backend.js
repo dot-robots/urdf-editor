@@ -1,8 +1,8 @@
-// Talks to server/dot_viewer_server.py when the viewer is served by it (e.g. on the
-// robot's Raspberry Pi). Without it the viewer still works, keeping its scene in
+// Talks to server/urdf_editor_server.py when the editor is served by it (e.g. on the
+// robot's Raspberry Pi). Without it the editor still works, keeping its robot list in
 // localStorage and loading robots from files you open or drop.
 
-const LOCAL_CONFIG = 'dot-viewer:scene';
+const LOCAL_CONFIG = 'dot-urdf-editor:robots';
 const api = (p) => new URL(`api/${p}`, document.baseURI).href;
 
 async function json(res) {
@@ -16,7 +16,7 @@ async function json(res) {
   return body;
 }
 
-export const EMPTY_CONFIG = { version: 1, robots: [], displays: [], mqtt: { url: '', autoConnect: true }, packagePaths: [] };
+export const EMPTY_CONFIG = { version: 1, robots: [], packagePaths: [] };
 
 const b64url = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const encPath = (p) => p.split('/').filter(Boolean).map(encodeURIComponent).join('/');
@@ -33,7 +33,7 @@ function normalize(p) {
 
 export class Backend {
   constructor() {
-    this.info = null; // server info when connected to dot_viewer_server.py
+    this.info = null; // server info when connected to urdf_editor_server.py
   }
 
   get server() {
@@ -44,7 +44,7 @@ export class Backend {
     try {
       const res = await fetch(api('info'), { cache: 'no-store' });
       const info = res.ok ? await res.json() : null;
-      this.info = info?.server === 'dot-viewer' ? info : null;
+      this.info = info?.server === 'dot-urdf-editor' ? info : null;
     } catch {
       this.info = null;
     }
@@ -99,12 +99,5 @@ export class Backend {
       const abs = m ? decodeURIComponent(m[1]) : raw.startsWith('/') ? raw : `${dir}/${raw}`;
       return api(`asset/${key}/abs/${encPath(normalize(abs))}`);
     };
-  }
-
-  /** Default MQTT WebSocket URL: the server's built-in bridge, else a broker websockets port. */
-  defaultMqttUrl() {
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    if (this.server && this.info.bridge !== false) return `${proto}://${location.host}${new URL('mqtt', document.baseURI).pathname}`;
-    return `${proto}://${location.hostname || 'localhost'}:9001`;
   }
 }

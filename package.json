@@ -1,7 +1,7 @@
 {
-  "name": "dot-robots-viewer",
+  "name": "dot-robots-urdf-editor",
   "version": "1.0.0",
-  "description": "Dot Robots browser-based URDF viewer",
+  "description": "Dot Robots browser-based URDF editor",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -21,7 +21,6 @@
     "@fontsource/manjari": "^5.3.0",
     "@lezer/highlight": "^1.2.5",
     "codemirror": "^6.0.2",
-    "mqtt": "^5.17.0",
     "three": "^0.187.0"
   },
   "devDependencies": {

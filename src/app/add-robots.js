@@ -1,5 +1,5 @@
-// Adding robots: by path on the robot (needs the server), from files or a package folder on this
-// computer (picked or dropped), a sample, or a link (?urdf=… / ?sample=…).
+// Opening robots: by path on the robot (needs the server), from files or a package folder on this
+// computer (picked or dropped), a sample, or a link (?path=… / ?urdf=… / ?sample=…).
 import { $, esc } from './dom.js';
 import { actions } from './menus.js';
 import { filesFromInput, filesFromDataTransfer, isUrdf, isXacro } from './files.js';
@@ -65,7 +65,7 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
       return;
     }
     if (robots.entries.some((e) => e.path === path)) {
-      $('addError').textContent = 'That robot is already in the scene.';
+      $('addError').textContent = 'That URDF is already open.';
       return;
     }
     $('addConfirm').disabled = true;
@@ -75,7 +75,7 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
       $('addPath').value = '';
       const e = await addRobot({ path });
       if (e.loadError) toast(`Couldn't read ${path}: ${e.loadError}`, true);
-      else toast(`Added ${e.name}. It will open every time the viewer opens.`);
+      else toast(`Opened ${e.name}. It stays in the list until you close it.`);
     } catch (err) {
       $('addError').textContent = err.message;
     } finally {
@@ -180,17 +180,13 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
     true,
   );
 
-  // ---- samples ----
-  // In the Add menu, and in the robots panel's Examples.
-  for (const [list, role] of [[$('samplesMenu'), 'menuitem'], [$('examplesList'), null]]) {
-    for (const s of SAMPLES) {
-      const b = document.createElement('button');
-      if (role) b.setAttribute('role', role);
-      b.className = role ? '' : 'example-item';
-      b.innerHTML = `<strong>${s.title}</strong><small>${s.blurb}</small>`;
-      b.addEventListener('click', () => addRobot({ text: s.text, label: `example · ${s.title}` }));
-      list.appendChild(b);
-    }
+  // ---- samples (in the Open menu) ----
+  for (const s of SAMPLES) {
+    const b = document.createElement('button');
+    b.setAttribute('role', 'menuitem');
+    b.innerHTML = `<strong>${s.title}</strong><small>${s.blurb}</small>`;
+    b.addEventListener('click', () => addRobot({ text: s.text, label: `example · ${s.title}` }));
+    $('samplesMenu').appendChild(b);
   }
 
   Object.assign(actions, {
@@ -201,8 +197,17 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
     'add-meshes': () => $('meshInput').click(),
   });
 
-  /** ?urdf=<url> and ?sample=<id>: shown, but not saved in the scene. */
+  /**
+   * ?path=<file on the server>: open it and keep it in the list (the viewer's Edit URDF links here).
+   * ?urdf=<url> and ?sample=<id>: shown, but not saved in the list.
+   */
   async function openFromLink(params) {
+    const path = params.get('path');
+    if (path) {
+      const e = robots.entries.find((x) => x.path === path) || (await addRobot({ path }));
+      robots.setActive(e.id);
+      if (e.loadError) toast(`Couldn't read ${path}: ${e.loadError}`, true);
+    }
     if (params.get('urdf')) {
       const url = params.get('urdf');
       try {
