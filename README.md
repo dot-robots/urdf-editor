@@ -50,8 +50,11 @@ python3 server/urdf_editor_server.py     # http://<robot>.local:8081
 Options: `--port 8081`, `--config ~/.config/dot_urdf_editor/config.json` (the open URDFs),
 `--web-root dist`, `--host 127.0.0.1` (this machine only), `--read-only` (no saving).
 
-Keep it on port 8081 next to the viewer: the viewer's **Edit URDF** opens
-`http://<same host>:8081/?path=<the robot's URDF>`, plus `&joint=…` or `&link=…` for the part
+On a robot set up with [dot-robots/setup](https://github.com/dot-robots/setup), it's the **URDF
+Editor** button on the robot's home page, `http://<robot>/urdf-editor/`: nginx passes that to the
+server on 127.0.0.1:8083 (what [`server/dot-urdf-editor.service`](server/dot-urdf-editor.service)
+runs), behind the robot's sign-in. The viewer at `/viewer/` is the page next to it: its **Edit
+URDF** opens `../urdf-editor/?path=<the robot's URDF>`, plus `&joint=…` or `&link=…` for the part
 that was double-clicked.
 
 To start it at boot, use [`server/dot-urdf-editor.service`](server/dot-urdf-editor.service)

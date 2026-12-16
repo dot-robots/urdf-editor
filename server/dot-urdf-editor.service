@@ -6,8 +6,8 @@
 #   sudo systemctl enable --now dot-urdf-editor
 #   journalctl -u dot-urdf-editor -f        # logs
 #
-# Then open http://<robot>.local:8081 from any device on the network. The viewer's
-# "Edit URDF" opens this port on the same host.
+# Then open http://<robot>/urdf-editor/ (the URDF Editor button on the robot's home page, dot-robots/setup):
+# nginx passes it to 127.0.0.1:8083, behind the robot's sign-in. The viewer's "Edit URDF" opens it.
 
 [Unit]
 Description=Dot Robots URDF editor
@@ -20,8 +20,8 @@ User=dot
 WorkingDirectory=/home/dot/dot/urdf-editor
 # Source a ROS setup first if you want package:// lookups through ROS_PACKAGE_PATH /
 # AMENT_PREFIX_PATH and xacro expansion, e.g.:
-#   ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && exec python3 server/urdf_editor_server.py --port 8081'
-ExecStart=/usr/bin/python3 server/urdf_editor_server.py --port 8081
+#   ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && exec python3 server/urdf_editor_server.py --host 127.0.0.1 --port 8083'
+ExecStart=/usr/bin/python3 server/urdf_editor_server.py --host 127.0.0.1 --port 8083
 Restart=on-failure
 RestartSec=3
 
