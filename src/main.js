@@ -75,6 +75,7 @@ const displays = (app.displays = new DisplayManager({
   background: () => getComputedStyle(document.documentElement).getPropertyValue('--scene-bg').trim() || '#f4f4f4',
   dark: () => document.documentElement.dataset.theme === 'dark',
   tagsShown: () => settings.tags,
+  view: viewer, // a camera picture can swap places with the 3D view
   robots,
   toast,
   assignTag: (id, robotId) => app.live.assignTag(id, robotId),

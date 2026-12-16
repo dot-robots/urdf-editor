@@ -96,8 +96,18 @@
 }
 .overlay-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .overlay-meta { color: var(--ink-3); font-size: 11px; }
-.overlay-body { position: relative; }
+.overlay-body { position: relative; user-select: none; } /* a double-click swaps, not selects */
 .overlay-image { display: block; width: 100%; height: auto; background: #000; }
+/* A picture swapped with the 3D view: it fills the view, under the other cards. */
+.overlay-card:not(.is-main) { z-index: 1; }
+.overlay-card.is-main {
+  position: absolute; inset: 0; z-index: 0; width: auto !important; max-width: none;
+  display: flex; flex-direction: column; border: 0; border-radius: 0; box-shadow: none; background: #000;
+}
+.overlay-card.is-main header { cursor: default; background: var(--white); }
+.overlay-card.is-main .overlay-body { flex: 1; min-height: 0; }
+.overlay-card.is-main .overlay-image { width: 100%; height: 100%; object-fit: contain; }
+.overlay-card.is-main .overlay-grip { display: none; }
 .overlay-empty { padding: 28px 10px; text-align: center; color: var(--ink-3); font-size: 12px; }
 .overlay-card--value { min-width: 180px; max-width: 260px; }
 .overlay-value { font-size: 24px; font-weight: 700; padding: 0 10px 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

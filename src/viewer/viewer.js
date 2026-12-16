@@ -41,6 +41,13 @@ export class Viewer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
+    // Shrunk to a small picture (setInset): a double-click on it gives the 3D view the room back,
+    // before anything else hears of the double-click (editing the robot under it, in Live).
+    this.renderer.domElement.addEventListener('dblclick', (e) => {
+      if (!this.inset) return;
+      e.stopImmediatePropagation();
+      this.insetBack?.();
+    });
 
     this.labels = new CSS2DRenderer();
     this.labels.domElement.className = 'label-layer';
@@ -364,8 +371,24 @@ export class Viewer {
     };
   }
 
+  /**
+   * The 3D view as a small picture at rect ({left, top, width, height}: px in the view), something
+   * else (a camera's picture) filling the view; null: the whole view again. onBack: a double-click
+   * on the small 3D view.
+   */
+  setInset(rect, onBack = null) {
+    this.inset = rect ? { ...rect } : null;
+    this.insetBack = onBack;
+    this.container.classList.toggle('has-inset', !!rect);
+    for (const el of [this.renderer.domElement, this.labels.domElement]) {
+      el.style.left = rect ? `${rect.left}px` : '';
+      el.style.top = rect ? `${rect.top}px` : '';
+    }
+    this.resize();
+  }
+
   resize() {
-    const { clientWidth: w, clientHeight: h } = this.container;
+    const { width: w, height: h } = this.inset || { width: this.container.clientWidth, height: this.container.clientHeight };
     if (!w || !h) return;
     this.renderer.setSize(w, h);
     this.labels.setSize(w, h);

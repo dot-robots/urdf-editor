@@ -12,6 +12,8 @@ const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
  * resize them. A double-click on the title bar puts a card back in the stack. Where a moved card
  * is goes in cfg.x / cfg.y, as a fraction of the room around it (0: left / top, 1: right /
  * bottom), so it keeps to its corner of the view on any screen; its size is cfg.width.
+ * A double-click on a picture swaps it with the 3D view: the picture fills the view, the 3D view
+ * takes the card's place, and a double-click on either swaps them back.
  */
 class OverlayDisplay extends Display {
   constructor(cfg, ctx) {
@@ -29,9 +31,12 @@ class OverlayDisplay extends Display {
     this.body.className = 'overlay-body';
     this.card.append(this.head, this.body);
     this.head.addEventListener('pointerdown', (e) => this.drag(e, 'move'));
-    this.head.addEventListener('dblclick', () => this.putBack());
+    this.head.addEventListener('dblclick', () => (this.isMain ? this.unswap() : this.putBack()));
     this.widthField = this.constructor.fields?.find((f) => f.key === 'width');
     if (this.widthField) {
+      // A picture (camera image, video): it can swap places with the 3D view.
+      this.body.title = 'Double-click to swap with the 3D view';
+      this.body.addEventListener('dblclick', () => (this.isMain ? this.unswap() : this.swap()));
       const grip = document.createElement('div');
       grip.className = 'overlay-grip';
       grip.title = 'Drag to resize';
@@ -47,6 +52,7 @@ class OverlayDisplay extends Display {
   }
 
   syncCard() {
+    if (!this.cfg.visible) this.unswap();
     this.card.hidden = !this.cfg.visible;
     this.title.textContent = this.cfg.name || this.cfg.label || this.cfg.topic || this.constructor.label;
     this.place();
@@ -54,6 +60,7 @@ class OverlayDisplay extends Display {
 
   /** Put the card where cfg.x / cfg.y say, or in the stack. */
   place() {
+    if (this.isMain) return; // filling the view
     const placed = this.cfg.x != null && this.cfg.y != null;
     this.card.classList.toggle('placed', placed);
     if (!placed) {
@@ -77,7 +84,7 @@ class OverlayDisplay extends Display {
 
   /** Drag the title bar (what: 'move') or the corner ('size'), with a mouse, pen or finger. */
   drag(e, what) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || this.isMain) return;
     e.preventDefault();
     e.stopPropagation();
     const el = e.currentTarget;
@@ -116,6 +123,33 @@ class OverlayDisplay extends Display {
     el.addEventListener('pointercancel', onUp);
   }
 
+  /** The picture fills the view, and the 3D view goes where the card was. */
+  swap() {
+    const view = this.ctx.view;
+    if (!view || this.isMain) return;
+    OverlayDisplay.main?.unswap(); // one at a time
+    const area = this.ctx.overlay.getBoundingClientRect();
+    const r = this.card.getBoundingClientRect();
+    OverlayDisplay.main = this;
+    this.isMain = true;
+    this.card.classList.add('is-main');
+    this.card.style.left = this.card.style.top = '';
+    // Where the card was, at least 3:5 (a card still waiting for its picture is short), in the view.
+    const height = Math.min(area.height - 24, Math.max(r.height, Math.round(r.width * 0.6)));
+    const top = Math.max(12, Math.min(r.top - area.top, area.height - height - 12));
+    view.setInset({ left: r.left - area.left, top, width: r.width, height }, () => this.unswap());
+  }
+
+  /** The 3D view fills the view again, and the picture is a card. */
+  unswap() {
+    if (!this.isMain) return;
+    this.isMain = false;
+    if (OverlayDisplay.main === this) OverlayDisplay.main = null;
+    this.card.classList.remove('is-main');
+    this.ctx.view?.setInset(null);
+    this.place();
+  }
+
   /** Back in the stack at the bottom left. */
   putBack() {
     if (this.cfg.x == null && this.cfg.y == null) return;
@@ -136,6 +170,7 @@ class OverlayDisplay extends Display {
   }
 
   dispose() {
+    this.unswap();
     super.dispose();
     this.sizes.disconnect();
     this.card.remove();

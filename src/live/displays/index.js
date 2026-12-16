@@ -51,6 +51,7 @@ export class DisplayManager extends EventTarget {
     if (paused === this.paused) return;
     this.paused = paused;
     this.layer.visible = !paused;
+    if (paused) for (const d of this.items) d.unswap?.(); // Model: the 3D view gets its room back
     if (!paused) for (const d of this.items) d.resume();
   }
 
