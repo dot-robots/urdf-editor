@@ -3,14 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Dot Robots · URDF Editor</title>
+    <title>URDF Editor</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script>
       // Apply the saved theme before first paint (no flash).
       try {
-        const s = JSON.parse(localStorage.getItem('dot-urdf-editor:settings') || '{}');
-        const dark = s.theme === 'dark' || (!s.theme && matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        document.documentElement.dataset.theme = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light';
       } catch {}
     </script>
   </head>

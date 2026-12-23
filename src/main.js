@@ -53,8 +53,6 @@ const robots = (app.robots = new RobotManager({ viewer, backend, settings }));
 const model = (app.model = createModel(app));
 
 const theme = setupTheme({
-  settings,
-  saveSettings,
   onChange(dark) {
     model.setDark(dark);
     viewer.setTheme(dark);

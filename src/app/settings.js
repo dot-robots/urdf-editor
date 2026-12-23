@@ -12,7 +12,6 @@ const DEFAULTS = {
   editorWidth: 520,
   editorCollapsed: false,
   sideWidth: null, // px; null: the default for the screen
-  theme: null, // 'light' | 'dark' | null (follow the system)
   tab: 'joints', // the open side-panel tab
   emptyHintClosed: false, // the "No robots yet" card was closed
 };

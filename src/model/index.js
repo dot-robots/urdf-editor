@@ -195,7 +195,7 @@ export function createModel(app) {
     sel.disabled = robots.entries.length < 2;
     $('closeRobot').disabled = !e;
     $('robotName').textContent = e?.name || 'no robot';
-    document.title = e ? `${e.name} · Dot Robots URDF Editor` : 'Dot Robots · URDF Editor';
+    document.title = e ? `${e.name} · URDF Editor` : 'URDF Editor';
 
     const canSave = e?.source === 'path' && backend.server && !e.readOnly;
     $('saveBtn').hidden = !canSave;
