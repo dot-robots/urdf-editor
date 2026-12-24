@@ -3,8 +3,6 @@ Dot Robots URDF editor: write and check a robot's URDF in the browser, with the 
 next to the code and its joints on sliders. Watching robots move from MQTT, with sensor
 displays, is the [viewer](https://github.com/dot-robots/viewer), a separate tool.
 
-![dot robots](public/logo.png)
-
 ## Features
 
 **The editor**
@@ -63,8 +61,8 @@ Over the 3D view:
   they line up: parallel, perpendicular, or flush / in line / on it. The joints move to get there, as
   little as they can and within their limits, and keep what was lined up before. **Set as home** then
   makes it the new 0. Only joints move: parts that are fixed to each other stay as they are.
-- **Section:** cuts through the robot across X, Y or Z. Drag the blue plane: it snaps to the parts'
-  frames. What's cut is filled in.
+- **Section:** cuts through the robot across X, Y or Z. Click a face to put the plane on it,
+  at any angle, and drag the plane: it snaps to the parts' frames. What's cut is filled in.
 - **View:** what's drawn. **Masses** colours parts by weight, and points out the ones without a mass or
   with one that doesn't fit their size (under 50 or over 12,000 kg/m³). **World frame** shows the origin;
   **View axes** shows the world's directions in a corner, and can be dragged anywhere.
@@ -132,6 +130,16 @@ code: click another URDF or xacro there to open it. Xacros are expanded in the b
 (no `load_yaml` or include namespaces, for example); the result is a URDF to download. There are also
 the examples in the same menu, `?urdf=https://…/robot.urdf`
 and `?sample=dot_rover`.
+
+## On the web (GitHub Pages)
+
+Once Pages is on (**Settings → Pages**, source **GitHub Actions**), every push to `main` is tested, built and
+published by `.github/workflows/pages.yml`. There's no editor
+server there, so URDFs are opened from the visitor's computer and saved by downloading; the list of open
+robots stays in their browser.
+
+For a subdomain: add a DNS record `CNAME <subdomain> dot-robots.github.io` where the domain's DNS is, then set
+the same name under **Settings → Pages → Custom domain** and turn on **Enforce HTTPS**.
 
 ## Controls
 

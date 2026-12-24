@@ -175,6 +175,11 @@ function updateHint() {
     .map(([id, n]) => `<button role="menuitemradio" aria-checked="${n === nav}" data-nav="${id}"><strong>${n.name}</strong><small>${n.hint.map((h) => h.join(' ')).join(' · ')}</small></button>`)
     .join('');
 }
+$('hintBtn').addEventListener('click', () => {
+  const show = $('hudHint').hidden;
+  $('hudHint').hidden = !show;
+  $('hintBtn').setAttribute('aria-expanded', show);
+});
 $('navMenu').addEventListener('click', (e) => {
   const id = e.target.closest('[data-nav]')?.dataset.nav;
   if (!id) return;

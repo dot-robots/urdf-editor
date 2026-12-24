@@ -123,8 +123,8 @@ export function setupTools({ viewer, robots, settings, saveSettings, onJoints, o
   // ---- section view ----
   const section = new SectionView(viewer, {
     format: show,
-    onDrag(at) {
-      cut.at = at;
+    onChange(at) {
+      Object.assign(cut, at);
       showSection();
     },
   });

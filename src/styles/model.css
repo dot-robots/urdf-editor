@@ -285,7 +285,6 @@ select.in-part-color { box-shadow: inset 5px 0 var(--part); }
 .section-at input { flex: 1; min-width: 0; padding: 6px 10px 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; }
 .section-at i { font-style: normal; color: var(--ink-3); }
 .label3d--section span { background: #2f6fd0; color: #fff; font-variant-numeric: tabular-nums; transform: translateY(-18px); }
-.viewport { --view-axes-bottom: 66px; } /* over the mouse hints */
 .view-axes:focus-visible { outline: 2px solid var(--red); }
 
 /* ---------- the Materials tab ---------- */

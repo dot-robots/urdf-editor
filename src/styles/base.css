@@ -147,14 +147,17 @@ small { color: var(--ink-3); }
   background: rgba(255, 255, 255, 0.85);
   border: 1px solid var(--line);
   border-radius: 16px;
-  max-width: calc(100% - 24px);
-  padding: 3px 12px 3px 4px;
+  max-width: calc(100% - 116px); /* beside the view axes */
+  padding: 3px 4px;
   pointer-events: none;
   backdrop-filter: blur(4px);
 }
 .hud-hint.open { z-index: 8; } /* its menu goes over the cards */
-.hud-hint > .btn { pointer-events: auto; height: 24px; padding: 3px 10px 0; margin-right: 8px; font-size: 12px; gap: 5px; flex: none; }
-#hudHint { padding-top: 3px; }
+.hud-hint > .btn { pointer-events: auto; height: 24px; padding: 3px 10px 0; font-size: 12px; gap: 5px; flex: none; }
+.hud-hint > #hintBtn { width: 24px; padding: 3px 0 0; margin-left: 4px; justify-content: center; font-weight: 700; }
+#hintBtn[aria-expanded='true'] { background: var(--black); color: var(--white); }
+#hudHint { padding: 3px 8px 0; }
+#hudHint[hidden] { display: none; }
 .hud-hint .menu-pop { pointer-events: auto; left: 0; right: auto; top: auto; bottom: calc(100% + 8px); max-height: calc(100vh - 140px); overflow-y: auto; }
 .hud-hint .menu-pop [aria-checked='true'] strong::after { content: ' ✓'; color: var(--red-text, var(--red)); }
 .hud-hint b { color: var(--ink); }
@@ -571,7 +574,6 @@ button.robot-chip:hover { border-color: var(--ink-3); }
 }
 @media (hover: none) {
   .hud-hint { display: none; } /* mouse hints, on a touch screen */
-  .viewport { --view-axes-bottom: 12px !important; }
 }
 
 /* form section headings */

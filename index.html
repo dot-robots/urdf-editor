@@ -189,7 +189,7 @@
             <button type="button" class="btn small" id="sectionFlip" title="Leave out the other side">Flip</button>
           </div>
           <label class="section-at"><span>Position</span><input type="text" id="sectionAt" inputmode="decimal" autocomplete="off" /><i id="sectionUnit"></i></label>
-          <p>Drag the blue plane. It snaps to the frames of the parts.</p>
+          <p>Click a face to put the plane on it, then drag the plane. It snaps to the frames of the parts.</p>
         </div>
         <div class="collision-card" id="massCard" hidden>
           <strong id="massTotal"></strong>
@@ -214,7 +214,8 @@
         <div class="menu hud-hint">
           <button class="btn" aria-haspopup="true" title="Mouse controls like another program's">Mouse: <span id="navName"></span><span class="caret"></span></button>
           <div class="menu-pop" id="navMenu" role="menu"></div>
-          <span id="hudHint"></span>
+          <button class="btn" type="button" id="hintBtn" aria-expanded="false" aria-controls="hudHint" title="What the mouse does" aria-label="What the mouse does">?</button>
+          <span id="hudHint" hidden></span>
         </div>
         <div class="empty-scene" id="emptyScene" hidden>
           <button class="icon-btn empty-close" id="emptyClose" title="Close" aria-label="Close">
