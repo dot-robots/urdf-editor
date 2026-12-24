@@ -1,7 +1,4 @@
-import * as THREE from 'three';
-import { parseURDF } from '../urdf/parser.js';
-import { RobotView } from '../viewer/robot.js';
-import { MeshLibrary } from '../viewer/meshes.js';
+import { MeshLibrary, RobotView, parseURDF } from '../../vendor/3dview/engine.js';
 
 const rid = () => Math.random().toString(36).slice(2, 9);
 
@@ -59,8 +56,9 @@ export class RobotManager extends EventTarget {
    * Local file robots can pass a MeshLibrary that already holds their meshes.
    */
   async add(def, { activate = true, meshLib = null, save = true } = {}) {
+    const id = def.id || rid();
     const e = {
-      id: def.id || rid(),
+      id,
       name: def.name ? this.uniqueName(def.name) : '',
       source: def.path ? 'path' : 'inline',
       path: def.path || null,
@@ -68,8 +66,10 @@ export class RobotManager extends EventTarget {
       text: def.text ?? '',
       savedText: def.text ?? '',
       local: !!def.local, // opened from files in this browser: meshes don't survive a reload
+      upload: def.upload || null, // the files it came from (app/files.js), to download them again
+      openedText: def.openedText ?? def.text ?? '', // before any edits
       transient: !!def.transient, // from the page URL: not saved in the config
-      group: new THREE.Group(),
+      group: this.viewer.addGroup(`robot:${id}`),
       view: null,
       model: null,
       diagnostics: [],
@@ -83,9 +83,7 @@ export class RobotManager extends EventTarget {
       meshLib: meshLib || new MeshLibrary(),
       remembered: new Map(Object.entries(def.joints || {})), // joint values set with the sliders
     };
-    e.group.name = `robot:${e.id}`;
     this.entries.push(e);
-    this.viewer.world.add(e.group);
     if (activate || !this.activeId) this.activeId = e.id;
     this.emit('list');
     await this.load(e);
@@ -186,6 +184,18 @@ export class RobotManager extends EventTarget {
     this.emit('list');
   }
 
+  /** Save under a new name and go on editing that file. The original stays as it was last saved. */
+  async saveAs(e, path) {
+    const { text } = e;
+    const r = await this.backend.createUrdf(path, text);
+    Object.assign(e, { source: 'path', path: r.path, label: r.path, mtime: r.mtime, savedText: text, dirty: e.text !== text });
+    Object.assign(e, { local: false, upload: null, transient: false, readOnly: false, diskChanged: false, loadError: null });
+    e.name = this.uniqueName(r.path.split('/').pop().replace(/\.urdf$/i, ''), e.id);
+    e.meshLib.resolver = this.backend.assetResolver(r.path);
+    this.rebuild(e);
+    this.emit('save');
+  }
+
   /** Poll path robots for changes made outside the editor. */
   async checkDisk() {
     for (const e of this.entries) {
@@ -241,7 +251,7 @@ export class RobotManager extends EventTarget {
     return this.entries.filter((e) => !e.transient).map((e) => ({
       id: e.id,
       name: e.name,
-      ...(e.source === 'path' ? { path: e.path } : { text: e.text, label: e.label, local: e.local || undefined }),
+      ...(e.source === 'path' ? { path: e.path } : { text: e.text, openedText: e.openedText === e.text ? undefined : e.openedText, label: e.label, local: e.local || undefined }),
     }));
   }
 }

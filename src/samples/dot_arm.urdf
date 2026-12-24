@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <!--
   Dot Arm: a 5-axis desktop arm with a parallel gripper.
-  Shows revolute, continuous, prismatic, mimic and fixed joints.
+  Shows revolute, continuous, prismatic, mimic and fixed joints, and soft limits (safety_controller).
 -->
 <robot name="dot_arm">
 
@@ -56,6 +56,7 @@
     <origin xyz="0 0 0.04"/>
     <axis xyz="0 0 1"/>
     <limit lower="-2.967" upper="2.967" effort="12" velocity="2.0"/>
+    <safety_controller soft_lower_limit="-2.467" soft_upper_limit="2.467" k_position="15" k_velocity="10"/>
   </joint>
 
   <!-- ===================== turret ===================== -->
@@ -107,6 +108,7 @@
     <origin xyz="0 0 0.1"/>
     <axis xyz="0 1 0"/>
     <limit lower="-1.745" upper="1.745" effort="18" velocity="1.5"/>
+    <safety_controller soft_lower_limit="-1.245" soft_upper_limit="1.245" k_position="15" k_velocity="15"/>
     <dynamics damping="0.2" friction="0.05"/>
   </joint>
 
@@ -152,6 +154,7 @@
     <origin xyz="0 0 0.22"/>
     <axis xyz="0 1 0"/>
     <limit lower="-2.356" upper="2.356" effort="10" velocity="2.0"/>
+    <safety_controller soft_lower_limit="-1.856" soft_upper_limit="1.856" k_position="15" k_velocity="8"/>
   </joint>
 
   <!-- ===================== forearm ===================== -->
@@ -189,6 +192,7 @@
     <origin xyz="0 0 0.18"/>
     <axis xyz="0 1 0"/>
     <limit lower="-1.745" upper="1.745" effort="4" velocity="3.0"/>
+    <safety_controller soft_lower_limit="-1.245" soft_upper_limit="1.245" k_position="15" k_velocity="3"/>
   </joint>
 
   <!-- ===================== wrist ===================== -->
@@ -244,6 +248,7 @@
     <origin xyz="0 0.012 0.02"/>
     <axis xyz="0 1 0"/>
     <limit lower="0" upper="0.03" effort="5" velocity="0.05"/>
+    <safety_controller soft_lower_limit="0.006" soft_upper_limit="0.024" k_position="20" k_velocity="100"/>
   </joint>
 
   <link name="finger_left">
@@ -262,6 +267,7 @@
     <origin xyz="0 -0.012 0.02"/>
     <axis xyz="0 -1 0"/>
     <limit lower="0" upper="0.03" effort="5" velocity="0.05"/>
+    <safety_controller soft_lower_limit="0.006" soft_upper_limit="0.024" k_position="20" k_velocity="100"/>
     <mimic joint="gripper_left" multiplier="1" offset="0"/>
   </joint>
 

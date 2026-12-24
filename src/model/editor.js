@@ -1,9 +1,9 @@
 import { EditorView, basicSetup } from 'codemirror';
 import { keymap, Decoration } from '@codemirror/view';
 import { EditorState, StateEffect, StateField, Compartment } from '@codemirror/state';
-import { indentWithTab } from '@codemirror/commands';
+import { historyField, indentWithTab, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { xml } from '@codemirror/lang-xml';
-import { HighlightStyle, syntaxHighlighting, indentUnit, syntaxTree } from '@codemirror/language';
+import { HighlightStyle, syntaxHighlighting, indentUnit, syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import { lintGutter, setDiagnostics, openLintPanel } from '@codemirror/lint';
 import { tags as t } from '@lezer/highlight';
 
@@ -72,6 +72,11 @@ const common = {
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: '#c73737', color: '#fff' },
   '.cm-lintRange-error': { backgroundImage: 'none', textDecoration: 'underline wavy #c73737' },
   '.cm-focus-element': { backgroundColor: 'rgba(199, 55, 55, 0.045)' },
+  // An image, so the bands of the current line and element still show over it.
+  '.cm-part': {
+    boxShadow: 'inset 5px 0 var(--part)',
+    backgroundImage: 'linear-gradient(color-mix(in srgb, var(--part) 20%, transparent) 0 0)',
+  },
 };
 
 const lightTheme = EditorView.theme(
@@ -153,6 +158,33 @@ const focusField = StateField.define({
   provide: (f) => EditorView.decorations.from(f),
 });
 
+// Each link's block in the colour its part has in 3D.
+const partsEffect = StateEffect.define();
+const partsField = StateField.define({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    deco = deco.map(tr.changes);
+    for (const e of tr.effects) if (e.is(partsEffect)) deco = Decoration.set(e.value, true);
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+/** @param colors Map of link name -> CSS colour */
+function partLines(state, colors) {
+  const robot = fullTree(state).topNode.getChildren('Element').find((el) => elementInfo(state, el)?.tag === 'robot');
+  const lines = [];
+  for (const el of robot?.getChildren('Element') || []) {
+    const info = elementInfo(state, el);
+    const color = info?.tag === 'link' && colors.get(info.attrs.name);
+    if (!color) continue;
+    const deco = Decoration.line({ class: 'cm-part', attributes: { style: `--part: ${color}` } });
+    const last = state.doc.lineAt(el.to).number;
+    for (let n = state.doc.lineAt(el.from).number; n <= last; n++) lines.push(deco.range(state.doc.line(n).from));
+  }
+  return lines;
+}
+
 // ---- cursor -> URDF element ---------------------------------------------------------------
 
 function elementInfo(state, el) {
@@ -208,6 +240,76 @@ export function targetAt(state, pos) {
   return null;
 }
 
+const fullTree = (state) => ensureSyntaxTree(state, state.doc.length, 500) || syntaxTree(state);
+
+let known = { tree: null, kids: null }; // the Edit tab looks up hundreds of elements in the same code
+/** The elements right inside one, with their tags and attributes. */
+function kidsOf(state, el) {
+  const tree = fullTree(state);
+  if (known.tree !== tree) known = { tree, kids: new Map() };
+  const key = `${el.name} ${el.from}`;
+  if (!known.kids.has(key)) known.kids.set(key, el.getChildren('Element').map((c) => elementInfo(state, c)).filter(Boolean));
+  return known.kids.get(key);
+}
+
+const childElement = (el, tag, state, name) => el && kidsOf(state, el).find((c) => c.tag === tag && (!name || c.attrs.name === name))?.node;
+
+/** The element at a path of { tag, name or index } from the robot down. */
+const findElement = (state, path) => path.reduce((el, { tag, name, index = 0 }) => (
+  name ? childElement(el, tag, state, name) : el && kidsOf(state, el).filter((c) => c.tag === tag)[index]?.node
+), childElement(fullTree(state).topNode, 'robot', state));
+
+/** Take out a range, and its line when nothing else is on it. */
+function removal(state, from, to) {
+  const line = state.doc.lineAt(from);
+  const alone = to <= line.to && !(state.sliceDoc(line.from, from) + state.sliceDoc(to, line.to)).trim();
+  return alone ? { from: line.from, to: Math.min(line.to + 1, state.doc.length) } : { from, to };
+}
+
+/** The edits that give an element these attributes (null: without it). It's added, with `children` as its lines inside, if it isn't there, and taken out if `attrs` is null or nothing is left of it. */
+function elementChanges(state, { path, attrs, children = [] }) {
+  const el = findElement(state, path);
+  const given = Object.entries(attrs || {}).filter(([, v]) => v !== null);
+  if (!el) {
+    const parent = findElement(state, path.slice(0, -1));
+    const close = parent?.getChild('CloseTag');
+    if (!parent || !(given.length || children.length)) return [];
+    const { tag } = path.at(-1);
+    const indent = `${indentAt(state, (close || parent).from)}  `;
+    const start = `<${tag}${given.map(([k, v]) => ` ${k}="${v}"`).join('')}`;
+    const xml = children.length ? `${start}>\n${children.map((c) => `${indent}  ${c}\n`).join('')}${indent}</${tag}>` : `${start}/>`;
+    if (!close) { // <link name="a"/>: it gets an inside
+      const open = parent.getChild('SelfClosingTag');
+      const end = state.sliceDoc(open.from, open.to).match(/\s*\/>$/)[0].length;
+      return [{ from: open.to - end, to: open.to, insert: `>\n${indent}${xml}\n${indent.slice(2)}</${elementInfo(state, parent).tag}>` }];
+    }
+    const line = state.doc.lineAt(close.from);
+    if (state.sliceDoc(line.from, close.from).trim()) return [{ from: close.from, insert: xml }];
+    return [{ from: line.from, insert: `${indent}${xml}\n` }];
+  }
+  const left = Object.keys({ ...elementInfo(state, el).attrs, ...attrs }).filter((k) => attrs?.[k] !== null);
+  if (!attrs || (!left.length && !el.getChildren('Element').length)) return [removal(state, el.from, el.to)];
+  const tag = el.getChild('OpenTag') || el.getChild('SelfClosingTag');
+  const gone = tag.getChildren('Attribute').filter((a) => attrs[state.sliceDoc(a.from, a.to).split(/[\s=]/)[0]] === null);
+  return [
+    ...given.map(([k, v]) => attributeChange(state, el, k, v)),
+    ...gone.map((a) => ({ from: a.prevSibling.to, to: a.to })),
+  ];
+}
+
+const findJoint = (state, name) => childElement(childElement(fullTree(state).topNode, 'robot', state), 'joint', state, name);
+
+const indentAt = (state, pos) => state.doc.lineAt(pos).text.match(/^\s*/)[0];
+
+/** The edit that gives an element's attribute a value, adding the attribute if it isn't there. */
+function attributeChange(state, el, name, value) {
+  const tag = el.getChild('OpenTag') || el.getChild('SelfClosingTag');
+  const attr = tag.getChildren('Attribute').find((a) => state.sliceDoc(a.from, a.to).split(/[\s=]/)[0] === name);
+  const old = attr?.getChild('AttributeValue');
+  if (old) return { from: old.from, to: old.to, insert: `"${value}"` };
+  return { from: (tag.getChildren('Attribute').at(-1) || tag.getChild('TagName')).to, insert: ` ${name}="${value}"` };
+}
+
 const sameTarget = (a, b) => (!a && !b) || (a && b && a.kind === b.kind && a.name === b.name && a.link === b.link && a.index === b.index);
 
 /**
@@ -248,6 +350,7 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
     lintGutter(),
     flashField,
     focusField,
+    partsField,
     EditorView.updateListener.of((u) => {
       if (u.docChanged && !silent) onChange(u.state.doc.toString());
       if (silent) return;
@@ -260,11 +363,34 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
   ];
 
   const createState = (text) => EditorState.create({ doc: text, extensions: extensions() });
+  /** A state saved with `saveState`, undo history included, but with `text` if that changed since: undoing goes back to it. */
+  const restoreState = (saved, text) => {
+    try {
+      const state = EditorState.fromJSON(saved, { extensions: extensions() }, { history: historyField });
+      if (state.doc.toString() === text) return state;
+      return state.update({ changes: { from: 0, to: state.doc.length, insert: text }, annotations: isolateHistory.of('full') }).state;
+    } catch {
+      return createState(text); // saved by another version
+    }
+  };
+  const saveState = (state) => state.toJSON({ history: historyField });
   const view = new EditorView({ parent, state: createState(doc) });
+
+  /** An edit from outside the code: a step of its own to undo, whatever was typed just before. */
+  const change = (changes) => view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: 'input' });
+
+  /** Scroll to a line and light it up for a moment. */
+  const flashLine = (pos, selection) => {
+    view.dispatch({ ...(selection && { selection }), effects: [EditorView.scrollIntoView(pos, { y: 'center' }), flashEffect.of(view.state.doc.lineAt(pos).from)] });
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => view.dispatch({ effects: flashEffect.of(null) }), 1200);
+  };
 
   const api = {
     view,
     createState,
+    restoreState,
+    saveState,
     getText: () => view.state.doc.toString(),
     /** Swap in another robot's document (keeps its undo history). */
     setState(state, { readOnly: ro = false } = {}) {
@@ -300,6 +426,104 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
       }));
       view.dispatch(setDiagnostics(view.state, clean));
     },
+    /** An element's attributes as written, or null. path: see findElement */
+    attributes: (path) => {
+      const el = findElement(view.state, path);
+      return el ? elementInfo(view.state, el).attrs : null;
+    },
+    /** Every <material>, at the top or in a visual: { path, name, rgba?, texture?, link?, index?, from }. */
+    materials() {
+      const { state } = view;
+      const kids = (el, tag) => (el?.getChildren('Element') || []).map((c) => elementInfo(state, c)).filter((c) => c?.tag === tag);
+      const place = (m, path, more) => ({
+        path, name: m.attrs.name, rgba: kids(m.node, 'color')[0]?.attrs.rgba, texture: kids(m.node, 'texture')[0]?.attrs.filename, from: m.node.from, ...more,
+      });
+      const robot = childElement(fullTree(state).topNode, 'robot', state);
+      return [
+        ...kids(robot, 'material').map((m, index) => place(m, [{ tag: 'material', index }])),
+        ...kids(robot, 'link').flatMap((l) => kids(l.node, 'visual').flatMap((v, index) => kids(v.node, 'material').slice(0, 1)
+          .map((m) => place(m, [{ tag: 'link', name: l.attrs.name }, { tag: 'visual', index }, { tag: 'material' }], { link: l.attrs.name, index })))),
+      ];
+    },
+    /** Give a visual another material ('' for none). One that's defined there and used elsewhere stays, at the end of the robot. */
+    setMaterial(link, index, name) {
+      const all = api.materials();
+      const old = all.find((m) => m.link === link && m.index === index);
+      const path = [{ tag: 'link', name: link }, { tag: 'visual', index }, { tag: 'material' }];
+      if (!old) return api.edit([{ path, attrs: { name } }]);
+      const { state } = view;
+      const el = findElement(state, path);
+      const changes = [name ? { from: el.from, to: el.to, insert: `<material name="${name}"/>` } : removal(state, el.from, el.to)];
+      const same = all.filter((m) => m !== old && m.name === old.name);
+      if (old.name && (old.rgba ?? old.texture) !== undefined && same.length && same.every((m) => (m.rgba ?? m.texture) === undefined)) {
+        const end = findElement(state, []).getChild('CloseTag');
+        changes.push({ from: end.from, insert: `  ${state.sliceDoc(el.from, el.to)}\n` });
+      }
+      change(changes);
+      flashLine(Math.min(changes[0].from, view.state.doc.length));
+      return true;
+    },
+    /** Change elements' attributes ([{ path, attrs }], see elementChanges), as one step to undo, and show where. */
+    edit(edits) {
+      const changes = edits.flatMap((x) => elementChanges(view.state, x));
+      if (!changes.length) return false;
+      change(changes);
+      flashLine(Math.min(changes[0].from, view.state.doc.length));
+      return true;
+    },
+    /** Write a joint's lower or upper limit in the code. False if it has no <limit>. */
+    setJointLimit(joint, side, value) {
+      const limit = childElement(findJoint(view.state, joint), 'limit', view.state);
+      if (limit) change([attributeChange(view.state, limit, side, value)]);
+      return !!limit;
+    },
+    /** Put a joint on another parent link, at `origin` ({xyz, rpy}, as text) if that's given. One step to undo. */
+    setJointParent(joint, parent, origin) {
+      const { state } = view;
+      const el = findJoint(state, joint);
+      const parentEl = childElement(el, 'parent', state);
+      if (!parentEl) return false;
+      const changes = [attributeChange(state, parentEl, 'link', parent)];
+      const originEl = childElement(el, 'origin', state);
+      if (origin && originEl) changes.push(...['xyz', 'rpy'].map((name) => attributeChange(state, originEl, name, origin[name])));
+      else if (origin) changes.push({ from: parentEl.from, insert: `<origin xyz="${origin.xyz}" rpy="${origin.rpy}"/>\n${indentAt(state, parentEl.from)}` });
+      change(changes);
+      return true;
+    },
+    /** Replace everything, as one step to undo. */
+    replaceAll: (text) => change([{ from: 0, to: view.state.doc.length, insert: text }]),
+    /** Add elements at the end of the robot. */
+    append(xml) {
+      const { state } = view;
+      const end = fullTree(state).topNode.getChildren('Element').find((c) => elementInfo(state, c)?.tag === 'robot')?.getChild('CloseTag');
+      if (!end) return false;
+      const line = state.doc.lineAt(end.from);
+      const alone = !state.sliceDoc(line.from, end.from).trim();
+      change([{ from: alone ? line.from : end.from, insert: `${alone ? '' : '\n'}${xml}\n` }]);
+      return true;
+    },
+    undo: () => undo(view),
+    redo: () => redo(view),
+    canUndo: () => undoDepth(view.state) > 0,
+    canRedo: () => redoDepth(view.state) > 0,
+    /** Colour each link's block (Map of link name -> CSS colour), or null for none. */
+    setPartColors(colors) {
+      view.dispatch({ effects: partsEffect.of(colors ? partLines(view.state, colors) : []) });
+    },
+    /** Go to an element, or as far down `path` as there is, and to one of its attributes (`part`: which of its numbers). */
+    revealAt(path, attr, part) {
+      const { state } = view;
+      const depth = path.map((_, i) => i + 1).findLast((n) => findElement(state, path.slice(0, n)));
+      if (!depth) return;
+      const el = findElement(state, path.slice(0, depth));
+      const tag = el.getChild('OpenTag') || el.getChild('SelfClosingTag');
+      const value = depth === path.length && tag.getChildren('Attribute').find((a) => state.sliceDoc(a.from, a.to).split(/[\s=]/)[0] === attr)?.getChild('AttributeValue');
+      if (!value) return api.reveal(el.from + 1, tag.getChild('TagName').to);
+      const text = state.sliceDoc(value.from + 1, value.to - 1);
+      const word = part === undefined ? null : [...text.matchAll(/\S+/g)][part];
+      const from = value.from + 1 + (word?.index ?? 0);
+      api.reveal(from, from + (word?.[0] ?? text).length);
+    },
     openDiagnostics: () => openLintPanel(view),
     /** What the cursor is on right now. */
     target: () => targetAt(view.state, view.state.selection.main.head),
@@ -312,13 +536,7 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
       const len = view.state.doc.length;
       from = Math.min(from, len);
       to = Math.min(to, len);
-      const line = view.state.doc.lineAt(from);
-      view.dispatch({
-        selection: { anchor: from, head: to },
-        effects: [EditorView.scrollIntoView(from, { y: 'center' }), flashEffect.of(line.from)],
-      });
-      clearTimeout(flashTimer);
-      flashTimer = setTimeout(() => view.dispatch({ effects: flashEffect.of(null) }), 1200);
+      flashLine(from, { anchor: from, head: to });
     },
   };
   return api;

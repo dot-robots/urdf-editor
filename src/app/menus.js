@@ -25,7 +25,7 @@ function placeFloating(m) {
 export function setupMenus() {
   const menus = [...document.querySelectorAll('.menu')];
   for (const m of menus) {
-    m.querySelector('.btn').addEventListener('click', (e) => {
+    m.querySelector('button').addEventListener('click', (e) => {
       e.stopPropagation();
       const open = !m.classList.contains('open');
       menus.forEach((x) => x.classList.remove('open'));

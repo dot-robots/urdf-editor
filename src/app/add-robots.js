@@ -2,8 +2,10 @@
 // computer (picked or dropped), a sample, or a link (?path=… / ?urdf=… / ?sample=…).
 import { $, esc } from './dom.js';
 import { actions } from './menus.js';
-import { filesFromInput, filesFromDataTransfer, isUrdf, isXacro } from './files.js';
-import { MeshLibrary } from '../viewer/meshes.js';
+import { filesFromInput, filesFromDataTransfer, findRobots, isXacro } from './files.js';
+import { setupExplorer } from './explorer.js';
+import { expandXacro } from './xacro.js';
+import { MeshLibrary } from '../../vendor/3dview/engine.js';
 import { SAMPLES } from '../samples/index.js';
 
 /** onAdded() refreshes the lists that show robots. */
@@ -86,67 +88,75 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
     if (e.target.closest('[data-action]')) dlg.close();
   });
 
-  // ---- files from this computer ----
-  async function openEntries(entries, { meshesOnly = false } = {}) {
-    if (!entries.length) return;
-    let urdfs = meshesOnly ? [] : entries.filter((e) => isUrdf(e.path));
-    if (!urdfs.length && !meshesOnly) {
-      // Some packages ship the description as robot.xml.
-      for (const e of entries.filter((x) => /\.xml$/i.test(x.path) && x.file.size < 5e6)) {
-        if (/<robot[\s>]/.test(await e.file.text())) urdfs.push(e);
+  // ---- files from this computer: a URDF or xacro, with its meshes, as files, folders or zips ----
+  async function openUpload(reading, { meshesOnly = false } = {}) {
+    try {
+      const upload = await reading;
+      const { entries } = upload;
+      if (!entries.length) return;
+      const [robot] = meshesOnly ? [] : await findRobots(entries);
+      if (robot) {
+        await openFile(robot.path, upload);
+        return;
       }
-    }
-    const xacros = entries.filter((e) => isXacro(e.path));
-
-    if (urdfs.length) {
-      const chosen = urdfs.length === 1 ? urdfs[0] : await pickUrdf(urdfs);
-      if (!chosen) return;
-      const meshLib = new MeshLibrary();
-      meshLib.addFiles(entries);
-      meshLib.urdfPath = chosen.path;
-      const name = chosen.path.split('/').pop();
-      await addRobot({ text: await chosen.file.text(), label: `${name} (local files)`, local: true }, { meshLib });
-      const extra = entries.length - 1;
-      toast(`Opened ${name}${extra ? ` (+${extra} files)` : ''}`);
-      return;
-    }
-    const e = robots.active;
-    if (!e) return toast('Add a robot first, then its meshes.', true);
-    e.meshLib.addFiles(entries);
-    if (xacros.length) {
-      toast('Xacro needs expanding first: run "xacro robot.urdf.xacro > robot.urdf", or add it by path so the server expands it', true);
-    } else {
+      const e = robots.active;
+      if (!e) return toast('No URDF or xacro in there. Open a robot first, then its meshes.', true);
+      useFiles(e.meshLib, upload);
+      if (e.upload) {
+        const added = new Set(entries.map((x) => x.path));
+        e.upload.entries = [...e.upload.entries.filter((x) => !added.has(x.path)), ...entries];
+        e.upload.zips.push(...upload.zips);
+        e.upload.packages.push(...upload.packages);
+      } else e.upload = upload;
       toast(`Added ${entries.length} file${entries.length > 1 ? 's' : ''} to ${e.name}`);
+      robots.rebuild(e);
+    } catch (err) {
+      toast(err.message, true);
     }
-    robots.rebuild(e);
   }
 
-  function pickUrdf(urdfs) {
-    const pick = $('pickDialog');
-    const list = $('pickList');
-    list.textContent = '';
-    return new Promise((resolve) => {
-      let chosen = null;
-      for (const u of urdfs) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = u.path;
-        b.addEventListener('click', () => {
-          chosen = u;
-          pick.close();
-        });
-        list.appendChild(b);
-      }
-      pick.addEventListener('close', () => resolve(chosen), { once: true });
-      pick.showModal();
-    });
+  function useFiles(meshLib, { entries, packages }) {
+    meshLib.addFiles(entries);
+    for (const { name, dir } of packages) meshLib.packages.set(name, dir);
   }
+
+  /** Open one of the files as a robot; the others are where its meshes are. */
+  async function openFile(path, upload) {
+    const meshLib = new MeshLibrary();
+    useFiles(meshLib, upload);
+    const { file } = upload.entries.find((e) => e.path === path);
+    const name = path.split('/').pop();
+    let text;
+    try {
+      text = isXacro(path) ? await expandXacro(path, upload.entries, meshLib.packages) : await file.text();
+    } catch (err) {
+      throw new Error(`Couldn't expand ${name}: ${err.message}`);
+    }
+    meshLib.urdfPath = path;
+    await addRobot({ text, label: `${name} (local files)`, local: true, upload }, { meshLib });
+    toast(isXacro(path) ? `Opened ${name}, expanded to a URDF. Edits go in a URDF next to it, not in the xacro.` : `Opened ${name}`);
+  }
+
+  setupExplorer({
+    robots,
+    async onOpen(path) {
+      const { upload, meshLib } = robots.active;
+      if (path === meshLib.urdfPath) return;
+      const already = robots.entries.find((e) => e.upload === upload && e.meshLib.urdfPath === path);
+      if (already) return robots.setActive(already.id);
+      try {
+        await openFile(path, upload);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+  });
 
   for (const id of ['fileInput', 'folderInput', 'meshInput']) {
     $(id).addEventListener('change', (e) => {
-      const entries = filesFromInput(e.target);
+      const upload = filesFromInput(e.target); // the list is copied before the input is emptied
       e.target.value = '';
-      openEntries(entries, { meshesOnly: id === 'meshInput' });
+      openUpload(upload, { meshesOnly: id === 'meshInput' });
     });
   }
 
@@ -175,7 +185,7 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
       e.stopPropagation();
       depth = 0;
       document.body.classList.remove('dragging-files');
-      openEntries(await filesFromDataTransfer(e.dataTransfer));
+      openUpload(filesFromDataTransfer(e.dataTransfer));
     },
     true,
   );

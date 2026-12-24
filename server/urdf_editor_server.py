@@ -41,7 +41,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 VERSION = 1
 URDF_SUFFIXES = (".urdf", ".xacro", ".urdf.xml", ".xml")
 ASSET_SUFFIXES = {
-    ".stl", ".dae", ".obj", ".mtl", ".glb", ".gltf", ".bin",
+    ".stl", ".dae", ".obj", ".mtl", ".glb", ".gltf", ".bin", ".ply", ".3mf",
     ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".gif", ".webp",
 }
 MAX_URDF_BYTES = 20 * 1024 * 1024
@@ -420,6 +420,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if path == "/api/urdf":
                 q = self.query()
+                if method == "PUT" and q.get("new"):
+                    return self.create_urdf(q.get("path", ""))
                 p = urdf_path(q.get("path", ""))
                 if method == "GET":
                     if q.get("stat"):
@@ -457,6 +459,34 @@ class Handler(SimpleHTTPRequestHandler):
             raise ApiError(400, "the new text has no <robot> element")
         atomic_write(p, body)
         self.send_json({"ok": True, "mtime": p.stat().st_mtime})
+
+    def create_urdf(self, raw: str):
+        """Save as: only ever makes a new file, and only where URDFs are already kept."""
+        self.require_writable()
+        p = Path(raw).expanduser()
+        if not p.is_absolute():
+            raise ApiError(400, f"use an absolute path (got {raw!r})")
+        p = p.resolve()
+        if p.suffix.lower() != ".urdf":
+            raise ApiError(400, "the name has to end in .urdf")
+        allowed = [Path.home(), *self.config.package_paths(), *(Path(r).parent for r in self.config.robot_paths())]
+        if not any(p.is_relative_to(a.resolve()) for a in allowed):
+            raise ApiError(403, f"{p.parent} is outside the home folder and the folders of the open robots")
+        body = self.read_body()
+        if not ROBOT_RE.search(body):
+            raise ApiError(400, "the text has no <robot> element")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            f = p.open("xb")
+        except FileExistsError:
+            raise ApiError(409, f"{p.name} already exists in that folder. Choose another name.")
+        try:
+            with f:
+                f.write(body)
+        except BaseException:
+            p.unlink()
+            raise
+        self.send_json({"ok": True, "path": str(p), "mtime": p.stat().st_mtime})
 
     def serve_asset(self, path):
         # /api/asset/<base64url(urdf path)>/<pkg|abs>/<rest...>

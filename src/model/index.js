@@ -1,10 +1,19 @@
 // The URDF editor: one robot's URDF in the editor, its joints on sliders. The robot sits alone
 // at the origin, so what you see is the file.
-import { MOVABLE_TYPES } from '../urdf/parser.js';
+import { MOVABLE_TYPES } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
-import { download } from '../app/files.js';
+import { download, isXacro, packUpload } from '../app/files.js';
+import { STORE } from '../app/settings.js';
+import { SAMPLES } from '../samples/index.js';
+import { setupCollisions } from './collisions.js';
 import { createEditor } from './editor.js';
 import { JointPanel, sliderRange } from './joints.js';
+import { homeEdits } from './home.js';
+import { setupMasses } from './masses.js';
+import { setupMaterials } from './materials.js';
+import { ParamsPanel } from './params.js';
+import { setupTools } from './tools.js';
+import { TfTree } from './tree.js';
 
 /**
  * app: the shared objects (settings, viewer, robots, backend, toast, state) plus app.showTooltip
@@ -28,10 +37,80 @@ export function createModel(app) {
   });
   let panelSignature = null;
 
+  // ---- TF tree, and the temporary part colours ---------------------------------------------------------
+  const tree = new TfTree($('tfTree'), {
+    onHover(link) {
+      const view = robots.active?.view;
+      if (viewer.drag || !view) return;
+      view.highlight(link ? { kind: 'link', name: link } : null);
+      view.setActiveJoint(link ? view.model.parentJoint.get(link) ?? null : null);
+    },
+    onReveal: (kind, name) => reveal(kind, name),
+    onAttach: attach,
+  });
+
+  /** Attach a link to another one, where it is now, in the code. */
+  function attach(link, parent) {
+    flushParse(); // whatever was typed last counts too
+    const e = robots.active;
+    const { model } = e;
+    if (e.parseError || !model.links.has(link) || !model.links.has(parent)) return toast('Fix the error in the code first.', true);
+    if (e.readOnly) return toast("This file is read-only here, so its tree can't be changed.", true);
+    const vector = (v) => v.map((x) => (Math.abs(x) < 5e-6 ? 0 : +x.toFixed(6))).join(' ');
+    const at = e.view.originIn(link, parent);
+    const origin = { xyz: vector(at.xyz), rpy: vector(at.rpy) };
+    const joint = model.joints.get(model.parentJoint.get(link));
+    let done;
+    if (joint) {
+      const same = vector(joint.origin.xyz) === origin.xyz && vector(joint.origin.rpy) === origin.rpy;
+      done = editor.setJointParent(joint.name, esc(parent), same ? null : origin);
+    } else {
+      let name = `${link}_joint`;
+      for (let n = 2; model.joints.has(name); n++) name = `${link}_joint_${n}`;
+      done = editor.append(`  <joint name="${esc(name)}" type="fixed">
+    <parent link="${esc(parent)}"/>
+    <child link="${esc(link)}"/>
+    <origin xyz="${origin.xyz}" rpy="${origin.rpy}"/>
+  </joint>`);
+    }
+    if (!done) return toast(`Couldn't find where ${link} is attached in the code.`, true);
+    flushParse();
+    toast(joint ? `${link} is on ${parent} now.` : `${link} is on ${parent} now, with a new fixed joint.`);
+  }
+
+  function step(what) {
+    if (robots.active?.readOnly || !editor[what]()) return;
+    flushParse();
+  }
+  // On both the Edit and the TF tree tab.
+  const stepButtons = (what) => document.querySelectorAll(`[data-step="${what}"]`);
+  const onStep = (what, fn) => stepButtons(what).forEach((b) => b.addEventListener('click', fn));
+  onStep('undo', () => step('undo'));
+  onStep('redo', () => step('redo'));
+  onStep('reset', reset);
+  function reset() {
+    const e = robots.active;
+    editor.replaceAll(originalOf(e));
+    flushParse();
+    toast(`${e.name} is back to ${e.source === 'path' ? 'the saved file' : sampleOf(e) ? 'the example' : 'how it was opened'}. Undo brings your changes back.`);
+  }
+
+  /** The tree, the form, and the colours of the parts in it and in the code. The URDF itself keeps its own colours. */
+  function showParts() {
+    const view = robots.active?.view;
+    const colors = settings.display.partColors ? view?.partColors ?? null : null;
+    params.show(robots.active, colors);
+    materials.render();
+    masses.render();
+    tree.build(view?.model, colors);
+    editor.setPartColors(colors);
+  }
+
   function setJoint(e, name, value) {
     if (!e?.view || !settings.manual) return;
     const v = e.view.setValue(name, value);
     e.remembered.set(name, v);
+    collisions.moved(name);
     if (e === robots.active) panel.refresh();
     if (state.hover) app.showTooltip();
   }
@@ -40,7 +119,7 @@ export function createModel(app) {
     if (!e?.model) return `none:${e?.id}`;
     return (
       e.id +
-      JSON.stringify([...e.model.joints.values()].map((j) => [j.name, j.type, j.limit?.lower, j.limit?.upper, j.mimic?.joint, j.mimic?.multiplier, j.mimic?.offset]))
+      JSON.stringify([...e.model.joints.values()].map((j) => [j.name, j.type, j.limit?.lower, j.limit?.upper, j.safety, j.mimic?.joint, j.mimic?.multiplier, j.mimic?.offset]))
     );
   }
 
@@ -51,6 +130,7 @@ export function createModel(app) {
     if (force || sig !== panelSignature) {
       const scroll = $('jointList').scrollTop;
       panel.build(e?.view || null);
+      $('resistRow').hidden = ![...(e?.model?.joints.values() || [])].some((j) => j.safety?.soft);
       panelSignature = sig;
       $('jointList').scrollTop = scroll;
     } else {
@@ -89,10 +169,20 @@ export function createModel(app) {
       saveSettings();
     });
 
+    const resist = $('resistSoft');
+    resist.checked = settings.resistSoft;
+    panel.setSettings({ resistSoft: resist.checked });
+    resist.addEventListener('change', () => {
+      settings.resistSoft = resist.checked;
+      panel.setSettings({ resistSoft: resist.checked });
+      saveSettings();
+    });
+
     const unitSeg = $('unitSeg');
     const applyUnits = () => {
       for (const b of unitSeg.children) b.classList.toggle('active', (b.dataset.unit === 'deg') === settings.degrees);
       panel.setSettings({ degrees: settings.degrees });
+      params.refresh();
     };
     unitSeg.addEventListener('click', (e) => {
       const b = e.target.closest('button');
@@ -117,6 +207,7 @@ export function createModel(app) {
         e.remembered.set(name, e.view.setValue(name, lo + Math.random() * (hi - lo)));
       }),
     );
+    $('homeBtn').addEventListener('click', homeAll);
     $('jointFilter').addEventListener('input', (e) => panel.setSettings({ filter: e.target.value }));
   }
 
@@ -140,7 +231,105 @@ export function createModel(app) {
     },
     onCursor(target) {
       editorTarget = target;
+      params.follow(target);
+      materials.follow(target);
       applyEditorTarget();
+    },
+  });
+
+  // ---- the Edit tab ---------------------------------------------------------------------------------------
+  const params = new ParamsPanel($('paramsForm'), $('paramsPart'), {
+    editor,
+    settings,
+    toast,
+    onPick(link) {
+      params.choose(link);
+      saveSettings();
+      if (link) reveal('link', link);
+    },
+    onReveal(path, attr, part) {
+      if (settings.editorCollapsed) setCollapsed(false);
+      flushParse();
+      editor.revealAt(path, attr, part);
+    },
+    onAttach: (link, parent) => {
+      attach(link, parent);
+      params.refresh();
+    },
+    onEdit: applyEdits,
+    onMaterial: (link, index, name) => write(() => editor.setMaterial(link, index, name)),
+    onHome: (joint) => setHome([joint]),
+  });
+
+  /** Change the code with `fn`, which says if it did. */
+  function write(fn, message) {
+    flushParse();
+    const e = robots.active;
+    let done = false;
+    if (e?.readOnly) toast("This file is read-only here, so it can't be changed.", true);
+    else if (!e || e.parseError || !fn()) toast("Couldn't change that in the code.", true);
+    else done = true;
+    if (done && message) toast(message);
+    flushParse();
+    showParts();
+    return done;
+  }
+  function applyEdits(edits, message) {
+    return write(() => editor.edit(edits), message);
+  }
+
+  const homeAll = () => setHome([...(robots.active?.view?.joints.keys() || [])]);
+  /** Where these joints are now becomes their 0. */
+  function setHome(names) {
+    flushParse();
+    const e = robots.active;
+    if (!e?.view) return;
+    const shifts = new Map(names.map((n) => [n, e.view.getValue(n)]).filter(([, v]) => Math.abs(v) > 1e-9));
+    if (!shifts.size) return toast(names.length > 1 ? 'Every joint is at 0 already. Move them to the new home position first.' : `${names[0]} is at 0 already. Move it first.`);
+    const before = new Map(e.remembered);
+    const edits = homeEdits(e.model, shifts, (n) => e.view.originNow(n));
+    for (const n of shifts.keys()) e.remembered.set(n, 0); // so it looks the same after
+    const done = applyEdits(edits, `${shifts.size > 1 ? `${shifts.size} joints are` : `${[...shifts.keys()][0]} is`} at 0 here now, and the limits moved along. A real robot's motors need the same new zero.`);
+    if (!done) e.remembered = before;
+    syncPanel(true);
+  }
+
+  const materials = setupMaterials({
+    editor,
+    robots,
+    toast,
+    onEdit: applyEdits,
+    onAdd: (xml) => write(() => editor.append(xml)),
+    onReveal: (place) => editor.reveal(place.from + 1, place.from + 1 + 'material'.length),
+    preview(uses, hex) {
+      if (settings.display.partColors || settings.display.masses) return;
+      for (const { link, index } of uses) {
+        robots.active.view?.links.get(link)?.visual.children[index]?.traverse((o) => o.isMesh && [o.material].flat().forEach((m) => !m.map && !m.vertexColors && m.color.set(hex)));
+      }
+    },
+  });
+  const masses = setupMasses({
+    robots,
+    settings,
+    onPick(link) {
+      app.setTab('edit');
+      params.follow({ kind: 'link', name: link });
+      reveal('link', link);
+    },
+  });
+  const tools = setupTools({
+    viewer,
+    robots,
+    settings,
+    saveSettings,
+    onHome: homeAll,
+    onJoints(values) {
+      const e = robots.active;
+      for (const [name, v] of values) {
+        e.remembered.set(name, e.view.setValue(name, v));
+        collisions.moved(name);
+      }
+      panel.refresh();
     },
   });
 
@@ -152,6 +341,24 @@ export function createModel(app) {
     if (robots.entries.includes(e)) robots.setText(e, text);
   }
 
+  // Undo history survives a reload. shortcut: only in this tab, use localStorage if it has to outlive the tab.
+  let savedStates = {}; // robot id -> its editor state from before the reload
+  try {
+    savedStates = JSON.parse(sessionStorage.getItem(STORE.history)) || {};
+  } catch { /* start without */ }
+  window.addEventListener('pagehide', () => {
+    const states = {};
+    for (const e of robots.entries) {
+      const s = e === editorOwner ? editor.view.state : e.editorState;
+      states[e.id] = s ? editor.saveState(s) : savedStates[e.id];
+    }
+    try {
+      sessionStorage.setItem(STORE.history, JSON.stringify(states));
+    } catch {
+      sessionStorage.removeItem(STORE.history); // too big: better none than an old one
+    }
+  });
+
   /** Show the active robot's document in the editor. */
   function showInEditor(e) {
     flushParse();
@@ -160,7 +367,7 @@ export function createModel(app) {
       updateEditorChrome();
       return;
     }
-    if (!e.editorState) e.editorState = editor.createState(e.text);
+    if (!e.editorState) e.editorState = savedStates[e.id] ? editor.restoreState(savedStates[e.id], e.text) : editor.createState(e.text);
     editor.setState(e.editorState, { readOnly: e.readOnly });
     editor.setDiagnostics(e.diagnostics);
     updateEditorChrome();
@@ -184,6 +391,12 @@ export function createModel(app) {
     }
   }
 
+  const lines = (text) => text.replace(/\r\n?/g, '\n'); // the editor's line ends
+  /** The example a robot is a copy of. */
+  const sampleOf = (e) => (e.source === 'inline' ? SAMPLES.find((s) => [`example · ${s.title}`, `sample · ${s.title}`].includes(e.label)) : null);
+  /** What Reset goes back to: the file on disk, the example, or the text as it was opened. */
+  const originalOf = (e) => lines(e.source === 'path' ? e.savedText : sampleOf(e)?.text ?? e.openedText);
+
   /** The robot's URDF as it is now, edits included. */
   const textOf = (e) => (e === editorOwner ? editor.getText() : e.text);
 
@@ -198,6 +411,7 @@ export function createModel(app) {
     document.title = e ? `${e.name} · URDF Editor` : 'URDF Editor';
 
     const canSave = e?.source === 'path' && backend.server && !e.readOnly;
+    $('saveAsBtn').disabled = !e || e.loading || !textOf(e);
     $('saveBtn').hidden = !canSave;
     $('saveBtn').disabled = !e?.dirty;
     $('saveBtn').textContent = e?.dirty ? 'Save' : 'Saved';
@@ -212,8 +426,16 @@ export function createModel(app) {
       banner.innerHTML = `<span><b>Couldn't read ${esc(e.path)}</b>: ${esc(e.loadError)}</span><button class="btn small" data-banner="retry">Retry</button>`;
     } else if (e?.local) {
       banner.hidden = false;
-      banner.innerHTML = `<span>Opened from this computer: meshes have to be opened again after a reload.</span><button class="btn small" data-action="add-meshes">Add meshes</button>`;
+      banner.innerHTML = `<span>Opened from this computer. Download before you reload the page: after that only the URDF is kept.</span><button class="btn small" data-action="add-meshes">Add meshes</button>`;
+    } else if (e && sampleOf(e) && textOf(e) !== originalOf(e)) {
+      banner.hidden = false;
+      banner.innerHTML = `<span>This is your copy of the ${esc(sampleOf(e).title)} example, with changes. The example itself stays as it was.</span><button class="btn small" data-banner="reset">Back to the example</button>`;
     } else banner.hidden = true;
+
+    const stepsOff = (what, off) => stepButtons(what).forEach((b) => (b.disabled = off));
+    stepsOff('undo', !e || e.readOnly || !editor.canUndo());
+    stepsOff('redo', !e || e.readOnly || !editor.canRedo());
+    stepsOff('reset', !e || e.readOnly || e.loading || !!e.loadError || textOf(e) === originalOf(e));
 
     updateStatus();
     updateFooter();
@@ -227,7 +449,8 @@ export function createModel(app) {
       e.dirty = false;
       await robots.load(e, { force: true });
       syncEditorText(e);
-    } else if (b.dataset.banner === 'keep') {
+    } else if (b.dataset.banner === 'reset') reset();
+    else if (b.dataset.banner === 'keep') {
       e.diskChanged = false;
       e.mtime = Date.now() / 1000; // don't ask again for this change
     }
@@ -347,6 +570,23 @@ export function createModel(app) {
     viewer.hoverDirty = true;
   }
 
+  // ---- collisions ---------------------------------------------------------------------------------------
+  const collisions = setupCollisions({
+    viewer,
+    robots,
+    settings,
+    saveSettings,
+    onSetLimit(joint, side, value) {
+      const e = robots.active;
+      if (e.readOnly) return toast("This file is read-only here, so its limits can't be changed.", true);
+      const was = e.model.joints.get(joint).limit[side];
+      if (!editor.setJointLimit(joint, side, value)) return toast(`Couldn't find the <limit> of ${joint} in the code.`, true);
+      flushParse();
+      reveal('joint', joint);
+      toast(`${joint}: ${side} limit ${was} → ${value}. Undo in the code with Ctrl+Z.`);
+    },
+  });
+
   // ---- saving -------------------------------------------------------------------------------------------
   async function saveRobot(e) {
     if (!e || e.source !== 'path' || e.readOnly) return;
@@ -362,7 +602,86 @@ export function createModel(app) {
   }
   $('saveBtn').addEventListener('click', () => saveRobot(robots.active));
 
-  const downloadRobot = (e) => download(`${(e.name || 'robot').replace(/[^\w.-]+/g, '_')}.urdf`, textOf(e));
+  // ---- save under another name ----
+  let savingAs = null;
+  const onServer = () => backend.server && !backend.info.readOnly;
+  /** Opened with its meshes from this computer: those aren't on the server, so the new URDF goes in the download. */
+  const inPackage = (e) => !!e.upload && !!e.meshLib.urdfPath && (e.upload.entries.length > 1 || e.upload.zips.length > 0);
+  function openSaveAs() {
+    const e = robots.active;
+    if (!e || $('saveAsBtn').disabled || $('saveAsDialog').open) return;
+    savingAs = e;
+    const toServer = onServer() && !inPackage(e);
+    const file = (e.path || (inPackage(e) && e.meshLib.urdfPath) || e.name || 'robot').split('/').pop();
+    $('saveAsName').value = `${file.replace(/(\.urdf)?(\.xacro|\.xml)?$/i, '')}_copy`;
+    $('saveAsFolderRow').hidden = !toServer;
+    $('saveAsHost').textContent = backend.info?.hostname || '';
+    $('saveAsFolder').value = e.path ? e.path.split('/').slice(0, -1).join('/') || '/' : `${backend.info?.home || ''}/urdf`;
+    $('saveAsHelp').textContent = inPackage(e)
+      ? 'Downloads the package you opened, with the new URDF next to the original.'
+      : !toServer ? 'Downloads the URDF under this name.'
+        : `The original stays as it was${e.source === 'path' ? ' last saved' : ''}, and you go on editing the new file.${/<mesh\b/.test(textOf(e)) ? ' In another folder, its meshes may not be found.' : ''}`;
+    $('saveAsConfirm').textContent = toServer ? 'Save' : 'Download';
+    $('saveAsError').textContent = '';
+    $('saveAsDialog').showModal();
+    $('saveAsName').select();
+  }
+  $('saveAsBtn').addEventListener('click', openSaveAs);
+  $('saveAsCancel').addEventListener('click', () => $('saveAsDialog').close());
+  $('saveAsForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const e = savingAs;
+    const name = `${$('saveAsName').value.trim().replace(/\.urdf$/i, '')}.urdf`;
+    const fail = (message) => ($('saveAsError').textContent = message);
+    if (/^\.|[/\\]/.test(name)) return fail('Enter a name without slashes, and not starting with a dot.');
+    if (e === robots.active) flushParse();
+    if (e === editorOwner) e.text = editor.getText();
+    $('saveAsConfirm').disabled = true;
+    try {
+      if (inPackage(e)) {
+        const path = [...e.meshLib.urdfPath.split('/').slice(0, -1), name].join('/');
+        if (e.upload.entries.some((x) => x.path.toLowerCase() === path.toLowerCase())) return fail(`${name} is already in the package. Choose another name.`);
+        const pack = await packUpload(e.upload, new Map([[path, e.text]]));
+        download(pack.name, pack.content);
+      } else if (onServer()) {
+        await robots.saveAs(e, `${$('saveAsFolder').value.trim().replace(/\/+$/, '')}/${name}`);
+        toast(`Saved ${e.path}`);
+      } else download(name, e.text);
+      $('saveAsDialog').close();
+    } catch (err) {
+      fail(err.message);
+    } finally {
+      $('saveAsConfirm').disabled = false;
+    }
+    updateEditorChrome();
+  });
+
+  /** What was opened, with the edits in it: a URDF, or a zip of the folder, package or zip it's from. */
+  async function downloadRobot(e) {
+    const { upload } = e;
+    if (!upload || !e.meshLib.urdfPath) return download(`${(e.name || 'robot').replace(/[^\w.-]+/g, '_')}.urdf`, textOf(e));
+    const edits = new Map();
+    for (const x of robots.entries) {
+      if (x.upload !== upload || !x.meshLib.urdfPath) continue;
+      const path = x.meshLib.urdfPath;
+      const text = lines(textOf(x));
+      if (text === lines(x.openedText)) continue;
+      edits.set(isXacro(path) ? urdfBeside(path, upload) : path, x.openedText.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text);
+      if (isXacro(path)) toast(`The edited ${x.name} is in ${urdfBeside(path, upload).split('/').pop()}, next to its xacro.`);
+    }
+    try {
+      const { name, content } = await packUpload(upload, edits);
+      download(name, content);
+    } catch (err) {
+      toast(`Couldn't make the download: ${err.message}`, true);
+    }
+  }
+
+  /** arm.urdf for arm.urdf.xacro or arm.xacro, without replacing one that's there. */
+  function urdfBeside(path, { entries }) {
+    const base = path.replace(/(\.urdf)?\.xacro$/i, '');
+    return entries.some((x) => x.path === `${base}.urdf`) ? `${base}_edited.urdf` : `${base}.urdf`;
+  }
   $('downloadBtn').addEventListener('click', () => robots.active && downloadRobot(robots.active));
 
   // ---- the editor pane: resizable, collapsible ----------------------------------------------------------
@@ -403,11 +722,19 @@ export function createModel(app) {
     $('expandEditor').addEventListener('click', () => setCollapsed(false));
 
     window.addEventListener('keydown', (e) => {
+      // Undo from anywhere: the code and text fields have their own.
+      const key = (e.ctrlKey || e.metaKey) && !e.altKey ? e.key.toLowerCase() : '';
+      const typing = e.target.closest?.('.cm-editor, input:not([type=range], [type=checkbox]), textarea, dialog');
+      if ((key === 'z' || key === 'y') && !typing) {
+        e.preventDefault();
+        step(key === 'y' || e.shiftKey ? 'redo' : 'undo');
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         const a = robots.active;
-        if (a?.source === 'path') saveRobot(a);
-        else if (a) download(`${(a.name || 'robot').replace(/[^\w.-]+/g, '_')}.urdf`, editor.getText());
+        if (e.shiftKey) openSaveAs();
+        else if (a?.source === 'path') saveRobot(a);
+        else if (a) downloadRobot(a);
       }
     });
     window.addEventListener('beforeunload', (e) => {
@@ -423,6 +750,7 @@ export function createModel(app) {
   robots.addEventListener('active', () => {
     switchEditorTo(robots.active);
     syncPanel(true);
+    showParts();
     if (state.booted && robots.active?.view) viewer.frame(true); // a different robot to edit
   });
   robots.addEventListener('rebuilt', (ev) => {
@@ -430,6 +758,7 @@ export function createModel(app) {
     if (e !== robots.active) return;
     if (e === editorOwner) editor.setDiagnostics(e.diagnostics);
     syncPanel();
+    showParts();
     applyEditorTarget();
     updateEditorChrome();
   });
@@ -437,6 +766,7 @@ export function createModel(app) {
     if (ev.detail !== robots.active) return;
     updateFooter();
     applyEditorTarget();
+    masses.render();
   });
   robots.addEventListener('values', (ev) => {
     if (ev.detail === robots.active) panel.refresh();
@@ -476,6 +806,9 @@ export function createModel(app) {
   return {
     editor,
     view,
+    collisions,
+    masses,
+    tools,
     setup() {
       setupJointControls();
       setupLayout();
@@ -483,9 +816,13 @@ export function createModel(app) {
     /** Jump the editor to a link or joint (the viewer's double-click opens the editor at a part). */
     reveal,
     setHot: (name) => panel.setHot(name),
+    setHotLink: (name) => tree.setHot(name),
+    showParts,
+    refreshJoints: () => syncPanel(true),
     booted() {
       switchEditorTo(robots.active);
       syncPanel(true);
+      showParts();
     },
     applyEditorTarget,
     setDark: (dark) => editor.setDark(dark),

@@ -1,6 +1,5 @@
-import { MOVABLE_TYPES } from '../urdf/parser.js';
-import { jointLimits } from '../viewer/robot.js';
-import { fmtJoint } from '../model/joints.js';
+import { MOVABLE_TYPES, jointLimits } from '../../vendor/3dview/engine.js';
+import { fmtJoint, safetyText } from '../model/joints.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const n = (v, d = 3) => {
@@ -113,9 +112,10 @@ export function describe(pick, robot, { degrees, manual, dragJoint, robotName = 
       head('joint', pick.name, j.type) +
       rows([
         ['Connects', `${esc(j.parent)} → ${esc(j.child)}`],
-        movable && ['Position', `<span class="tt-value">${valueText}</span>${out ? ' <span class="tt-out">outside limits</span>' : ''}`],
+        movable && ['Position', `<span class="tt-value">${valueText}</span>${out ? ' <span class="tt-out">outside limits</span>' : robot.isPastSoftLimits(pick.name) ? ' <span class="tt-out">past the soft limits</span>' : ''}`],
         movable && ['Limits', lim ? `${limText(lim.lower)} … ${limText(lim.upper)}` : j.type === 'continuous' ? 'none (continuous)' : 'missing <limit>'],
         effortVel && ['Max', effortVel],
+        j.safety && robot.display.softLimits && ['Safety', safetyText(j, degrees)],
         movable && ['Axis', vec(j.axis, 3)],
         ['Origin xyz', `${vec(j.origin.xyz)} m`],
         !isZero(j.origin.rpy) && ['Origin rpy', `${vec(j.origin.rpy)} <small>${rpyDeg(j.origin.rpy)}</small>`],

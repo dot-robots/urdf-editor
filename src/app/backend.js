@@ -82,6 +82,11 @@ export class Backend {
     return json(await fetch(api(`urdf?path=${encodeURIComponent(path)}`), { method: 'PUT', body: text }));
   }
 
+  /** Make a new file; fails if there is one already. @returns {Promise<{path, mtime}>} */
+  async createUrdf(path, text) {
+    return json(await fetch(api(`urdf?new=1&path=${encodeURIComponent(path)}`), { method: 'PUT', body: text }));
+  }
+
   async findUrdfs() {
     return (await json(await fetch(api('find-urdfs'), { cache: 'no-store' }))).paths;
   }

@@ -1,13 +1,11 @@
 // Dot Robots URDF editor: starts the app. Edit one robot's URDF (model/), its joints on sliders.
-// app/ is the shell (settings, theme, menus, opening robots, the server); viewer/, urdf/ and scene/
-// are the 3D scene, the URDF parser and the open robots.
+// app/ is the shell (settings, theme, menus, opening robots, the server); scene/ is the open robots.
+// The 3D view and the URDF parser are 3dview's (vendor/3dview).
 import '@fontsource/manjari/400.css';
 import '@fontsource/manjari/700.css';
 import './styles/index.css';
 
-import { Viewer } from './viewer/viewer.js';
-import { jointLimits } from './viewer/robot.js';
-import { setMarkerInk } from './viewer/markers.js';
+import { NAVIGATION, Viewer, jointLimits, setMarkerInk } from '../vendor/3dview/engine.js';
 import { $ } from './app/dom.js';
 import { settings, saveSettings, STORE } from './app/settings.js';
 import { Backend, EMPTY_CONFIG } from './app/backend.js';
@@ -45,9 +43,14 @@ const viewer = (app.viewer = new Viewer($('viewport'), {
   onDragJoint: (...a) => model.view.onDragJoint(...a),
   onDragStart: (...a) => model.view.onDragStart(...a),
   onDragEnd: () => model.view.onDragEnd(),
+  onFrame(now) {
+    model.collisions.update(now);
+    model.tools.update();
+  },
 }));
 viewer.manualMode = settings.manual;
 viewer.setGrid(settings.grid);
+viewer.setNavigation(settings.navigation);
 
 const robots = (app.robots = new RobotManager({ viewer, backend, settings }));
 const model = (app.model = createModel(app));
@@ -70,6 +73,7 @@ function showTooltip() {
   if (!state.hover || !robot || robot.disposed) {
     tooltip.hide();
     model.setHot(null);
+    model.setHotLink(null);
     return;
   }
   const { pick, x, y } = state.hover;
@@ -77,7 +81,9 @@ function showTooltip() {
   if (!exists) return tooltip.hide();
   const dragJoint = pick.kind === 'link' ? robot.findDriveJoint(pick.name) : null;
   tooltip.show(describe(pick, robot, { degrees: settings.degrees, manual: settings.manual, dragJoint }), x, y);
-  if (robot.entry === robots.active) model.setHot(pick.kind === 'joint' ? pick.name : settings.manual ? dragJoint : null);
+  if (robot.entry !== robots.active) return;
+  model.setHot(pick.kind === 'joint' ? pick.name : settings.manual ? dragJoint : null);
+  model.setHotLink(pick.kind === 'joint' ? robot.joints.get(pick.name).data.child : pick.name);
 }
 
 // ---- the robots changed ----------------------------------------------------------------------------------
@@ -113,7 +119,8 @@ async function saveConfig() {
 robots.addEventListener('save', () => scheduleConfigSave());
 
 // ---- side panel tabs -------------------------------------------------------------------------------------
-const TABS = ['joints', 'view'];
+const TABS = ['joints', 'edit', 'tree', 'materials'];
+app.setTab = setTab;
 function setTab(tab) {
   if (!TABS.includes(tab)) tab = TABS[0];
   settings.tab = tab;
@@ -131,7 +138,9 @@ $('tabs').addEventListener('click', (e) => {
 const PHONE_TABS = [
   ['left', 'urdf', 'URDF'],
   ['right', 'joints', 'Joints'],
-  ['right', 'view', 'View'],
+  ['right', 'edit', 'Edit'],
+  ['right', 'tree', 'TF tree'],
+  ['right', 'materials', 'Materials'],
 ];
 for (const [panel, tab, label] of PHONE_TABS) {
   const b = document.createElement('button');
@@ -156,12 +165,24 @@ $('phoneBar').addEventListener('click', (e) => {
   syncPhoneBar();
 });
 
+/** The mouse controls at the bottom left: what they are, and the menu to pick another program's. */
 function updateHint() {
-  const parts = settings.manual
-    ? ['<b>Drag the robot</b> to move a joint', '<b>Drag</b> background to orbit', '<b>Right-drag</b> pan', '<b>Scroll</b> zoom', '<b>Click</b> to find in code']
-    : ['<b>Drag</b> to orbit', '<b>Right-drag</b> pan', '<b>Scroll</b> zoom', '<b>Hover</b> for info', '<b>Click</b> to find in code'];
-  $('hudHint').innerHTML = parts.join('<span class="sep">|</span>');
+  const { nav } = viewer;
+  const parts = [...(settings.manual ? [['Drag the robot', 'to move a joint']] : [['Hover', 'for info']]), ...nav.hint, ['Click', 'to find in code']];
+  $('hudHint').innerHTML = parts.map(([what, does]) => `<b>${what}</b> ${does}`).join('<span class="sep">|</span>');
+  $('navName').textContent = nav.name;
+  $('navMenu').innerHTML = Object.entries(NAVIGATION)
+    .map(([id, n]) => `<button role="menuitemradio" aria-checked="${n === nav}" data-nav="${id}"><strong>${n.name}</strong><small>${n.hint.map((h) => h.join(' ')).join(' · ')}</small></button>`)
+    .join('');
 }
+$('navMenu').addEventListener('click', (e) => {
+  const id = e.target.closest('[data-nav]')?.dataset.nav;
+  if (!id) return;
+  settings.navigation = id;
+  saveSettings();
+  viewer.setNavigation(id);
+  updateHint();
+});
 
 // ---- the empty scene card ----------------------------------------------------------------------------------
 function updateEmptyScene() {
@@ -181,6 +202,7 @@ function setupKeys() {
     if (t.closest?.('.cm-editor') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === 'f') viewer.frame(true);
+    else if (k === 'm') $('measureBtn').click();
     else if (k === 'd') theme.toggle();
   });
 }
@@ -189,7 +211,7 @@ function setupKeys() {
 async function boot() {
   const adding = setupAddRobots({ robots, viewer, backend, toast, onAdded: () => model.updateEditorChrome() });
   setupMenus();
-  setupViewSettings({ settings, saveSettings, robots, viewer, onMarkerScale: () => model.applyEditorTarget() });
+  setupViewSettings({ settings, saveSettings, robots, viewer, onMarkerScale: () => model.applyEditorTarget(), onPartColors: () => model.showParts(), onSoftLimits: () => model.refreshJoints() });
   model.setup();
   setupSideWidth();
   setupKeys();
@@ -239,6 +261,7 @@ boot();
 window.dotEditor = {
   viewer,
   editor: model.editor,
+  tools: model.tools,
   robots,
   backend,
   get robot() {

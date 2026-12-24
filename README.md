@@ -9,7 +9,9 @@ displays, is the [viewer](https://github.com/dot-robots/viewer), a separate tool
 
 **The editor**
 - **Live editing:** the robot updates as you type, and errors and warnings are underlined.
-  **Save** (or `Ctrl+S`) writes the file back to disk. If the file changes on disk, the editor
+  **Save** (or `Ctrl+S`) writes the file back to disk. **Save as…**
+  (`Ctrl+Shift+S`) saves under another name and leaves the original, or the example, as it was;
+  it never replaces a file. If the file changes on disk, the editor
   reloads it, or asks first when you have unsaved edits.
 - **Editor ↔ model:** put the cursor on a line and the 3D view outlines what you are
   editing: a `<visual>`, `<collision>` (shown even when collisions are hidden), `<inertial>`
@@ -19,7 +21,7 @@ displays, is the [viewer](https://github.com/dot-robots/viewer), a separate tool
 - **Several URDFs open:** pick one in the drop-down above the code; `×` closes it (the file
   stays on disk). The list is saved, so they open every time anyone opens the editor.
 - **Full-colour 3D view** of any URDF: box / cylinder / sphere / capsule primitives and
-  STL, Collada (`.dae`), OBJ and glTF meshes, with URDF materials, textures and Collada colours.
+  STL, Collada (`.dae`), OBJ, glTF, PLY and 3MF meshes, with URDF materials, textures and the meshes' own colours.
 
 **Joints**
 - **Manual control:** a slider and number box for every joint (mimic joints follow), or
@@ -28,10 +30,56 @@ displays, is the [viewer](https://github.com/dot-robots/viewer), a separate tool
 - **Position & limit markers:** arcs for revolute joints, rings for continuous, tracks for
   prismatic. The hovered/dragged joint is drawn on top of the meshes.
 - **Respect joint limits** checkbox. Out-of-range values turn red.
+- **Safety controller:** soft limits are amber on the 3D marker and the slider, with the gains below it.
+  **View → Safety limits** hides all of it. With **Resist past safety limits**, a slider sticks at the
+  soft limit, and goes past it when you pull further.
 
 **View**: mesh opacity; show/hide links, joints, frames, limits, collision shapes, names and
-the grid; marker size; **dark mode** (moon button or `D`, following the system setting
-until you choose).
+the grid; marker size; dark mode (moon button or `D`).
+- **Connections:** a line from each frame to the frames attached to it, with an arrowhead pointing
+  at the child.
+- **Part colours:** every part gets a temporary colour of its own, and so does its `<link>` in the
+  code, so you can scroll to a part by its colour. The URDF isn't changed.
+
+- **Check collisions:** says which parts overlap, makes them see-through and shows the volume they
+  share in red, live as joints move. It checks the visual or the collision shapes. Parts joined
+  together usually overlap at the joint, so they're left out unless you ask for them. For the joint
+  you moved, it offers the limit at which the two parts start to touch, with the other joints as they
+  are, and writes it in the code when you click it.
+
+**Edit** tab: a form for one part: its joint (type, parent, origin, axis, limits, effort, speed,
+dynamics, safety controller, mimic) and its link (mass, inertia, shapes). It follows what you click in
+3D, in the TF tree or in the code, and writes each change in the URDF.
+
+**Materials** tab: every material, its colour, opacity, texture and the parts that use it, and the ones
+that are used but not defined. A part's material is chosen in the **Edit** tab.
+
+Over the 3D view:
+
+- **Measure** (`M`): click two faces, edges, corners, round holes, shafts or frames for the distance,
+  its X, Y and Z parts in the world's axes, and the angle. The second one can be a world axis or plane.
+  It follows the joints as they move.
+- **Align:** click two faces, edges, holes or points (or one, and a world axis or plane) and choose how
+  they line up: parallel, perpendicular, or flush / in line / on it. The joints move to get there, as
+  little as they can and within their limits, and keep what was lined up before. **Set as home** then
+  makes it the new 0. Only joints move: parts that are fixed to each other stay as they are.
+- **Section:** cuts through the robot across X, Y or Z. Drag the blue plane: it snaps to the parts'
+  frames. What's cut is filled in.
+- **View:** what's drawn. **Masses** colours parts by weight, and points out the ones without a mass or
+  with one that doesn't fit their size (under 50 or over 12,000 kg/m³). **World frame** shows the origin;
+  **View axes** shows the world's directions in a corner, and can be dragged anywhere.
+
+**Mouse** (bottom left): the mouse controls of FreeCAD, Onshape, Fusion 360 or SolidWorks instead.
+
+**Set as home** (Joints tab, or for one joint in the Edit tab): where the joints are now becomes 0. The
+origins, limits, soft limits and mimic offsets change so that nothing else does.
+
+**TF tree** tab: every link under the one it's attached to, with the joint between them. Point at one
+to light it up in 3D, click it to jump to its definition. Drag one onto another to attach it there,
+or to the left to move it out a level at a time, with everything that hangs from it: that changes the joint's `<parent>`, and its `<origin>` so the
+part stays where it is when all joints are at 0. **Undo** and **Redo** (`Ctrl+Z`, `Ctrl+Shift+Z`) go
+through every change to the URDF, typed or dragged, also after the page is reloaded.
+**Reset** goes back to the URDF as it was opened (or the saved file), and can be undone too.
 
 ## Running it on the robot (Raspberry Pi)
 
@@ -70,12 +118,19 @@ is installed (source your ROS setup before starting the server); they open read-
 ### Without the server
 
 `npm run dev` (or any static copy of `dist/`) still works on its own. The list is kept in
-the browser, and robots are opened from files instead of paths: **Download** saves your edits.
+the browser, and robots are opened from files instead of paths. **Download** gives back what you
+opened with your edits in it: a URDF, or a zip of the folder, package or zip it came from. An edited
+xacro is added as a URDF next to it.
 For development against the server, run the server on port 8081 and `npm run dev`
 (port 5174); `/api` is proxied to it.
 
-Other ways to open a URDF: **Open URDF → URDF + mesh files…** / **Robot package folder…**
-(or drop files on the page), the examples in the same menu, `?urdf=https://…/robot.urdf`
+Other ways to open a robot: drop it on the page, or **Open URDF → Files or a zip…** /
+**Robot package folder…**. It can be a URDF or xacro on its own, or a folder or zip with its meshes,
+such as a ROS 1 or ROS 2 description package or a workspace's `src`. The files are listed above the
+code: click another URDF or xacro there to open it. Xacros are expanded in the browser by
+[xacro-parser](https://github.com/gkjohnson/xacro-parser), which does most of xacro but not all of it
+(no `load_yaml` or include namespaces, for example); the result is a URDF to download. There are also
+the examples in the same menu, `?urdf=https://…/robot.urdf`
 and `?sample=dot_rover`.
 
 ## Controls
@@ -88,10 +143,13 @@ and `?sample=dot_rover`.
 | Move a joint (*Manual control*) | left-drag a link or a joint marker |
 | Step a joint (*Manual control*) | scroll over its joint marker or frame axes (2° a notch, Shift: 0.2°) |
 | Jump to code | click a link, joint or frame |
+| Edit every part in one list | **All parts** in the drop-down of the **Edit** tab |
+| Jump to a value in the code | click its field or section in the **Edit** tab |
 | Clear the editor outline | click empty space |
 | Fit the robot in view | **Fit** button or `F` |
 | Dark / light mode | moon button or `D` |
 | Save URDF to disk | **Save** or `Ctrl+S` |
+| Save under another name | **Save as…** or `Ctrl+Shift+S` |
 
 ## Layout
 
@@ -105,20 +163,28 @@ src/
     backend.js            talks to the server (or keeps the list in the browser without it)
     settings.js           this browser's settings
     add-robots.js         opening URDFs: by path, files, folders, drag and drop, samples, ?path=, ?urdf=
-    menus.js, theme.js, view-settings.js, toast.js, tooltip.js, files.js, dom.js
+    files.js, xacro.js, explorer.js  files, folders, zips and ROS packages from this computer
+    menus.js, theme.js, view-settings.js, toast.js, tooltip.js, dom.js
   model/
     index.js              the editor, its status and footer, the joints tab, saving
     editor.js             CodeMirror setup: URDF completion, linting, cursor → part
     joints.js             joint sliders
+    tree.js               the TF tree
+    params.js             the Edit tab's form
+    materials.js          the Materials tab
+    masses.js, tools.js   the masses, measuring, aligning and section cards
+    home.js               a new home position
+    collisions.js         the collisions card
   styles/               theme.css (colours, light and dark), base.css, model.css
   scene/robots.js       the open URDFs: loading, saving, file watching
-  urdf/parser.js        URDF → model + editor diagnostics (lenient: keeps rendering while you type)
-  viewer/               the 3D scene: renderer, camera, picking, robots, markers, meshes
   samples/              bundled sample robots
+vendor/3dview/engine.js  the 3D view and the URDF parser, built from 3dview
 ```
 
-The 3D scene, URDF parser and server started as copies of the viewer's; a fix in one may be
-wanted in the other.
+Everything in 3D, and the URDF parser, is [3dview](https://github.com/dot-robots/3dview)'s. To change
+it, change it there, run `npm run build` in 3dview, then `cp ../3dview/dist-engine/engine.js
+vendor/3dview/` here. The server started as a copy of the viewer's; a fix in one may be wanted in the
+other.
 
 Theme: Dot Robots palette (`#FFFFFF`, `#E6E6E6`, `#C73737`, `#000000`) and the Manjari font,
 from `docs/assets/branding`.

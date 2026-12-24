@@ -1,5 +1,5 @@
-import { MOVABLE_TYPES } from '../urdf/parser.js';
-import { jointLimits } from '../viewer/robot.js';
+import { MOVABLE_TYPES, jointLimits, softLimits } from '../../vendor/3dview/engine.js';
+import { pulledTo, resisted } from './resist.js';
 
 const TAU = Math.PI * 2;
 const TYPE_SHORT = { revolute: 'rev', continuous: 'cont', prismatic: 'prism', floating: 'float', planar: 'planar' };
@@ -28,6 +28,32 @@ export function fmtJoint(j, v, degrees) {
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+/** The safety controller's limits and gains, as text. */
+export function safetyText(j, degrees) {
+  if (!j.safety) return '';
+  const soft = softLimits(j);
+  const show = (x) => {
+    const t = fmtJoint(j, x, degrees);
+    return `${t.text}${t.unit === '°' ? '°' : ` ${t.unit}`}`;
+  };
+  return [soft && `soft limits ${show(soft.lower)} … ${show(soft.upper)}`, `k_position ${j.safety.kPosition}`, `k_velocity ${j.safety.kVelocity ?? 'missing'}`].filter(Boolean).join(' · ');
+}
+
+/** The slider's track: amber between the soft and hard limits, reddish outside the hard ones. Null if it's all the same. */
+function trackColors(j, lo, hi, showSoft) {
+  const lim = jointLimits(j);
+  const soft = showSoft ? softLimits(j) : null;
+  if (!(hi > lo) || !(lim || soft)) return null;
+  const at = (v) => `${Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100))}%`;
+  const [a, d] = lim ? [lim.lower, lim.upper] : [lo, hi];
+  const [b, c] = soft ? [Math.max(a, soft.lower), Math.min(d, soft.upper)] : [a, d];
+  if (a <= lo && d >= hi && b <= lo && c >= hi) return null;
+  const out = 'rgba(199,55,55,.22)';
+  return `linear-gradient(to right, ${out} 0 ${at(a)}, var(--amber) ${at(a)} ${at(b)}, #c9c9c9 ${at(b)} ${at(c)}, var(--amber) ${at(c)} ${at(d)}, ${out} ${at(d)} 100%)`;
+}
+
+const THUMB = 16; // px, in base.css
+
 export class JointPanel {
   constructor(listEl, countEl, { onInput, onHover, onReveal }) {
     this.listEl = listEl;
@@ -37,8 +63,15 @@ export class JointPanel {
     this.onReveal = onReveal;
     this.rows = new Map();
     this.robot = null;
-    this.settings = { respectLimits: true, degrees: true, manual: true, live: false, filter: '' };
+    this.settings = { respectLimits: true, degrees: true, manual: true, live: false, resistSoft: true, filter: '' };
     this.hot = null;
+    this.pull = null; // the slider being dragged against its soft limits
+    window.addEventListener('pointermove', (e) => {
+      if (!this.pull) return;
+      this.pull.x = e.clientX;
+      if (this.pull.moved) this.pullSlider(); // past the end of the track the slider itself says nothing
+    });
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => (this.pull = null));
   }
 
   setSettings(partial) {
@@ -46,6 +79,27 @@ export class JointPanel {
     this.listEl.closest('.joints-card')?.classList.toggle('inspect-mode', !this.settings.manual || !!this.settings.live);
     if ('filter' in partial) this.applyFilter();
     for (const name of this.rows.keys()) this.updateRow(name, true);
+  }
+
+  startPull(e, j, slider) {
+    const soft = softLimits(j);
+    this.pull = null;
+    if (!this.settings.resistSoft || !soft || slider.disabled) return;
+    const [lo, hi] = sliderRange(j, this.settings.respectLimits);
+    const box = slider.getBoundingClientRect();
+    const perPx = (hi - lo) / (box.width - THUMB);
+    const p = { name: j.name, slider, x: e.clientX, zone: { lo, hi, soft, extra: 60 * perPx }, at: (x) => lo + (x - box.left - THUMB / 2) * perPx, offset: 0 };
+    // Taking hold of the thumb doesn't move it, also when it's past a soft limit already.
+    const value = Number(slider.value);
+    if (Math.abs(value - p.at(p.x)) < THUMB * 0.6 * perPx) p.offset = pulledTo(value, p.zone) - p.at(p.x);
+    this.pull = p;
+  }
+
+  pullSlider() {
+    const { name, slider, x, at, offset, zone } = this.pull;
+    const value = resisted(at(x) + offset, zone);
+    slider.value = value;
+    this.onInput(name, value);
   }
 
   build(robot) {
@@ -84,6 +138,7 @@ export class JointPanel {
         </div>
         ${MOVABLE_TYPES.has(j.type) ? '<input type="range" class="dot-range" step="any" />' : ''}
         <div class="joint-limits"><span class="lo"></span><span class="mid"></span><span class="hi"></span></div>
+        ${j.safety ? '<div class="joint-note safety" title="Its safety_controller"></div>' : ''}
         ${j.mimic ? `<div class="joint-note">mimics <b>${esc(j.mimic.joint)}</b> × ${j.mimic.multiplier}${j.mimic.offset ? ` + ${j.mimic.offset}` : ''}</div>` : ''}
         ${!MOVABLE_TYPES.has(j.type) ? `<div class="joint-note">${j.type} joints can't be driven with a single slider</div>` : ''}
       `;
@@ -92,7 +147,12 @@ export class JointPanel {
       const fromDisplay = (val) => (j.type !== 'prismatic' && this.settings.degrees ? (val * Math.PI) / 180 : val);
 
       if (slider && controllable) {
-        slider.addEventListener('input', () => this.onInput(j.name, Number(slider.value)));
+        slider.addEventListener('pointerdown', (e) => this.startPull(e, j, slider));
+        slider.addEventListener('input', () => {
+          if (this.pull?.slider !== slider) return this.onInput(j.name, Number(slider.value)); // the keyboard isn't resisted
+          this.pull.moved = true;
+          this.pullSlider();
+        });
       }
       if (controllable) {
         input.addEventListener('change', () => {
@@ -142,6 +202,12 @@ export class JointPanel {
     const v = j.type === 'continuous' ? Math.atan2(Math.sin(raw), Math.cos(raw)) : raw;
     const out = this.robot.isOutOfLimits(name);
     row.classList.toggle('out', out);
+    row.classList.toggle('soft', this.robot.isPastSoftLimits(name));
+    if (rerange && j.safety) {
+      const note = row.querySelector('.safety');
+      note.hidden = !this.robot.display.softLimits;
+      note.textContent = safetyText(j, degrees);
+    }
 
     const f = fmtJoint(j, v, degrees);
     if (document.activeElement !== input) input.value = f.text;
@@ -156,17 +222,9 @@ export class JointPanel {
         slider.disabled = !manual || !r.controllable || hi - lo < 1e-12;
         r.span = hi - lo;
         const lim = jointLimits(j);
-        // Shade the legal range on the track when limits are not enforced.
-        if (!respectLimits && lim && hi > lo) {
-          const a = ((lim.lower - lo) / (hi - lo)) * 100;
-          const b = ((lim.upper - lo) / (hi - lo)) * 100;
-          slider.style.setProperty(
-            '--track',
-            `linear-gradient(to right, rgba(199,55,55,.22) 0 ${a}%, #c9c9c9 ${a}% ${b}%, rgba(199,55,55,.22) ${b}% 100%)`,
-          );
-        } else {
-          slider.style.removeProperty('--track');
-        }
+        const track = trackColors(j, lo, hi, this.robot.display.softLimits);
+        if (track) slider.style.setProperty('--track', track);
+        else slider.style.removeProperty('--track');
         const fl = (x) => {
           const t = fmtJoint(j, x, degrees);
           return `${t.text}${t.unit === '°' ? '°' : ` ${t.unit}`}`;
