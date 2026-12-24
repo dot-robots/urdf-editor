@@ -1,12 +1,9 @@
 # systemd unit for the Dot Robots URDF editor server.
 #
-# Install on the robot (adjust User and the paths to where the editor lives):
-#   sudo cp server/dot-urdf-editor.service /etc/systemd/system/
-#   sudo systemctl daemon-reload
-#   sudo systemctl enable --now dot-urdf-editor
+# ./install.sh puts it in /etc/systemd/system/ with your user and this folder filled in, and starts it at boot.
 #   journalctl -u dot-urdf-editor -f        # logs
 #
-# Then open http://<robot>/urdf-editor/ (the URDF Editor button on the robot's home page, dot-robots/setup):
+# On a robot with a home page, open http://<robot>/urdf-editor/ (the URDF Editor button on the robot's home page, dot-robots/setup):
 # nginx passes it to 127.0.0.1:8083, behind the robot's sign-in. The viewer's "Edit URDF" opens it.
 
 [Unit]

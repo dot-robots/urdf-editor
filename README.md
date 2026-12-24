@@ -85,12 +85,18 @@ The editor server is a single Python 3 file that only uses the standard library.
 the editor, keeps its list of open URDFs, and reads and saves URDFs and meshes by path.
 
 ```sh
-# once, on any machine with Node 20+ (or on the Pi itself)
-npm install
-npm run build                            # -> dist/
+git clone https://github.com/dot-robots/urdf-editor.git && urdf-editor/install.sh
+```
 
-# on the robot
-python3 server/urdf_editor_server.py     # http://<robot>.local:8081
+This installs what's missing, builds the editor and starts it at every boot, on Debian, Ubuntu and
+Raspberry Pi OS. It ends with the address to open: `http://<robot>.local:8083`. Run it as yourself, not
+with sudo: the editor can then open and save your files. `--local` keeps it to browsers on that device,
+and `--no-service` leaves out starting at boot. To update: `git pull && ./install.sh`.
+
+```sh
+systemctl status dot-urdf-editor         # is it running?
+sudo systemctl disable --now dot-urdf-editor   # stop it, also at boot
+python3 server/urdf_editor_server.py     # by hand, once it's built: http://<robot>.local:8081
 ```
 
 Options: `--port 8081`, `--config ~/.config/dot_urdf_editor/config.json` (the open URDFs),
@@ -103,8 +109,7 @@ runs), behind the robot's sign-in. The viewer at `/viewer/` is the page next to 
 URDF** opens `../urdf-editor/?path=<the robot's URDF>`, plus `&joint=…` or `&link=…` for the part
 that was double-clicked.
 
-To start it at boot, use [`server/dot-urdf-editor.service`](server/dot-urdf-editor.service)
-(instructions inside). To find meshes referenced with `package://`, the server looks in the
+To find meshes referenced with `package://`, the server looks in the
 URDF's own package, its sibling packages, `ROS_PACKAGE_PATH` / `AMENT_PREFIX_PATH`, and any
 folders listed in `"packagePaths"` in the config file. `.xacro` files are expanded when `xacro`
 is installed (source your ROS setup before starting the server); they open read-only.
