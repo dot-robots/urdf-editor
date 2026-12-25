@@ -13994,9 +13994,15 @@ var t6 = {
 			dashed: !1
 		}), this.raycaster = new ch(), this.pointer = null, this.hovered = null, this.drag = null, this.down = null, this.hoverDirty = !1;
 		let f = this.renderer.domElement;
-		e.addEventListener("pointerdown", (e) => this.handleDown(e), !0), e.addEventListener("wheel", (e) => this.handleWheel(e), {
+		this.listening = new AbortController();
+		let { signal: p } = this.listening;
+		e.addEventListener("pointerdown", (e) => this.handleDown(e), {
 			capture: !0,
-			passive: !1
+			signal: p
+		}), e.addEventListener("wheel", (e) => this.handleWheel(e), {
+			capture: !0,
+			passive: !1,
+			signal: p
 		}), this.wheel = null, f.addEventListener("pointermove", (e) => this.handleMove(e)), f.addEventListener("pointerup", (e) => this.handleUp(e)), f.addEventListener("pointercancel", (e) => this.handleUp(e)), f.addEventListener("pointerleave", () => {
 			this.drag || (this.pointer = null, this.overHandle = !1, this.tool?.hover(null), this.setHovered(null));
 		}), this.resizeObserver = new ResizeObserver(() => this.resize()), this.resizeObserver.observe(e), this.resize(), this.renderer.setAnimationLoop(() => this.render());
@@ -14409,7 +14415,7 @@ var t6 = {
 		this.onDragJoint(r, n.master, u + l / n.factor);
 	}
 	dispose() {
-		this.renderer.setAnimationLoop(null), this.viewAxes?.dispose(), this.resizeObserver.disconnect(), clearTimeout(this.wheel?.timer), this.controls.dispose(), this.scene.traverse((e) => {
+		this.renderer.setAnimationLoop(null), this.listening.abort(), this.viewAxes?.dispose(), this.resizeObserver.disconnect(), clearTimeout(this.wheel?.timer), this.controls.dispose(), this.scene.traverse((e) => {
 			e.geometry?.dispose();
 			for (let t of [e.material].flat()) if (t) {
 				for (let e of Object.values(t)) e?.isTexture && e.dispose();
@@ -14844,6 +14850,8 @@ function y6(e) {
 		severity: "error",
 		message: `Link "${e}" is part of a kinematic loop and can't be placed.`
 	});
+	for (let [e, t] of y) C.has(t.child) || (y.delete(e), b.delete(t.child), x.delete(t.parent));
+	for (let e of y.values()) e.mimic && !y.has(e.mimic.joint) && (e.mimic = null);
 	return {
 		ok: !0,
 		model: {
@@ -15031,7 +15039,11 @@ function pb(e) {
 	for (; e && !e.userData.pick;) e = e.parent;
 	return e?.userData.pick.name;
 }
-function mb(e, t) {
+function mb(e) {
+	for (let t = e; t; t = t.parent) if (t.userData.pick) return t.userData.pick.kind === "link" && !t.userData.pick.collision;
+	return !1;
+}
+function hb(e, t) {
 	let n = document.createElement("div");
 	n.className = `label3d label3d--${t}`;
 	let r = document.createElement("span");
@@ -15039,7 +15051,7 @@ function mb(e, t) {
 	let i = new C2(n);
 	return i.visible = !1, i;
 }
-var hb = class {
+var gb = class {
 	constructor(e, t, { display: n = sb, respectLimits: r = !0, onUpdate: i = () => {} } = {}) {
 		this.model = e, this.meshLib = t, this.display = { ...n }, this.respectLimits = r, this.onUpdate = i, this.root = new fi(), this.root.name = e.name, this.root.userData.robotView = this, this.pin = {
 			joint: null,
@@ -15080,7 +15092,7 @@ var hb = class {
 				kind: "frame",
 				name: n
 			};
-			let s = mb(n, "link");
+			let s = hb(n, "link");
 			t.add(i, a, o, s), this.links.set(n, {
 				data: r,
 				obj: t,
@@ -15100,7 +15112,7 @@ var hb = class {
 				kind: "joint",
 				name: e
 			};
-			let a = mb(e, "joint");
+			let a = hb(e, "joint");
 			t.add(i, a);
 			let o = w3();
 			this.links.get(n.parent).obj.add(o.group), !n.mimic && _6.has(n.type) && this.values.set(e, 0), this.joints.set(e, {
@@ -15296,7 +15308,7 @@ var hb = class {
 			for (let [e, t] of this.masses) {
 				let n = this.links.get(e);
 				n.mass = new fi(), t.mass ? n.mass.position.set(...n.data.inertial.origin.xyz) : n.mass.position.copy(n.obj.worldToLocal(new ca().setFromObject(n.data.visuals.length ? n.visual : n.collision).getCenter(new J()))), t.mass && n.mass.add(fb(this.baseSize * this.display.markerScale * .7));
-				let r = mb(`${rb(t.mass)}${t.problem && t.mass ? "?" : ""}`, `mass${t.problem ? ` label3d--mass-${t.problem}` : ""}`);
+				let r = hb(`${rb(t.mass)}${t.problem && t.mass ? "?" : ""}`, `mass${t.problem ? ` label3d--mass-${t.problem}` : ""}`);
 				r.visible = !0, n.mass.add(r), n.obj.add(n.mass);
 			}
 		}
@@ -15388,7 +15400,7 @@ var hb = class {
 	}
 	applyOpacity(e) {
 		e.traverse((e) => {
-			if (!e.isMesh || !this.isVisualMesh(e)) return;
+			if (!e.isMesh || !mb(e)) return;
 			let t = this.display.opacity * (this.clashing?.has(pb(e)) ? .3 : 1), n = Array.isArray(e.material) ? e.material : [e.material];
 			for (let e of n) {
 				let n = (e.userData.baseOpacity ?? 1) * t, r = n < .999 || !!e.userData.baseTransparent;
@@ -15396,10 +15408,6 @@ var hb = class {
 			}
 			e.castShadow = t > .35;
 		});
-	}
-	isVisualMesh(e) {
-		for (let t = e; t; t = t.parent) if (t.userData.pick) return t.userData.pick.kind === "link" && !t.userData.pick.collision;
-		return !1;
 	}
 	highlight(e) {
 		((e, t) => e && t && e.kind === t.kind && e.name === t.name)(e, this.highlighted) || (this.highlighted && this.setHighlight(this.highlighted, !1), this.highlighted = e ? {
@@ -15469,7 +15477,7 @@ var hb = class {
 		for (let e of this.joints.values()) e.label.removeFromParent();
 		e6(this.root);
 	}
-}, gb = 1.25, _b = 65535, vb = 2 ** -24, yb = Symbol("SKIP_GENERATION"), bb = {
+}, _b = 1.25, vb = 65535, yb = 2 ** -24, bb = Symbol("SKIP_GENERATION"), xb = {
 	strategy: 0,
 	maxDepth: 40,
 	targetLeafSize: 10,
@@ -15479,13 +15487,13 @@ var hb = class {
 	indirect: !1,
 	verbose: !0,
 	range: null,
-	[yb]: !1
+	[bb]: !1
 };
 // node_modules/three-mesh-bvh/src/utils/ArrayBoxUtilities.js
-function xb(e, t, n) {
+function Sb(e, t, n) {
 	return n.min.x = t[e], n.min.y = t[e + 1], n.min.z = t[e + 2], n.max.x = t[e + 3], n.max.y = t[e + 4], n.max.z = t[e + 5], n;
 }
-function Sb(e) {
+function Cb(e) {
 	let t = -1, n = -1e400;
 	for (let r = 0; r < 3; r++) {
 		let i = e[r + 3] - e[r];
@@ -15493,40 +15501,40 @@ function Sb(e) {
 	}
 	return t;
 }
-function Cb(e, t, n) {
+function wb(e, t, n) {
 	for (let r = 0; r < 3; r++) {
 		let i = t[e + 2 * r], a = t[e + 2 * r + 1], o = i - a, s = i + a;
 		o < n[r] && (n[r] = o), s > n[r + 3] && (n[r + 3] = s);
 	}
 }
-function wb(e) {
+function Tb(e) {
 	let t = e[3] - e[0], n = e[4] - e[1], r = e[5] - e[2];
 	return 2 * (t * n + n * r + r * t);
 }
 // node_modules/three-mesh-bvh/src/core/utils/nodeBufferUtils.js
-function Tb(e, t) {
-	return t[e + 15] === _b;
-}
 function Eb(e, t) {
-	return t[e + 6];
+	return t[e + 15] === vb;
 }
 function e8(e, t) {
+	return t[e + 6];
+}
+function t8(e, t) {
 	return t[e + 14];
 }
-function t8(e) {
+function n8(e) {
 	return e + 8;
 }
-function n8(e, t) {
+function r8(e, t) {
 	return e + t[e + 6] * 8;
 }
-function r8(e, t) {
+function i8(e, t) {
 	return t[e + 7];
 }
-function i8(e) {
+function a8(e) {
 	return e;
 }
 // node_modules/three-mesh-bvh/src/core/build/computeBoundsUtils.js
-function a8(e, t, n, r, i) {
+function o8(e, t, n, r, i) {
 	let a = 1e400, o = 1e400, s = 1e400, c = -1e400, l = -1e400, u = -1e400, d = 1e400, f = 1e400, p = 1e400, m = -1e400, h = -1e400, g = -1e400, _ = e.offset || 0;
 	for (let r = (t - _) * 6, i = (t + n - _) * 6; r < i; r += 6) {
 		let t = e[r + 0], n = e[r + 1], i = t - n, _ = t + n;
@@ -15539,64 +15547,64 @@ function a8(e, t, n, r, i) {
 	r[0] = a, r[1] = o, r[2] = s, r[3] = c, r[4] = l, r[5] = u, i[0] = d, i[1] = f, i[2] = p, i[3] = m, i[4] = h, i[5] = g;
 }
 // node_modules/three-mesh-bvh/src/core/build/splitUtils.js
-var o8 = 8, s8 = 8, c8 = /* @__PURE__ */ new Int32Array(o8), l8 = /* @__PURE__ */ new Float32Array(48), u8 = /* @__PURE__ */ new Float32Array(48), d8 = /* @__PURE__ */ new Float32Array(6), f8 = /* @__PURE__ */ new Float32Array(6), p8 = /* @__PURE__ */ new Int32Array(s8), m8 = /* @__PURE__ */ new Float32Array(48);
-function h8(e, t, n, r) {
+var s8 = 8, c8 = 8, l8 = /* @__PURE__ */ new Int32Array(s8), u8 = /* @__PURE__ */ new Float32Array(48), d8 = /* @__PURE__ */ new Float32Array(48), f8 = /* @__PURE__ */ new Float32Array(6), p8 = /* @__PURE__ */ new Float32Array(6), m8 = /* @__PURE__ */ new Int32Array(c8), h8 = /* @__PURE__ */ new Float32Array(48);
+function g8(e, t, n, r) {
 	for (let i = 0; i < 3; i++) {
 		let a = t[e + 2 * i], o = t[e + 2 * i + 1], s = a - o, c = a + o;
 		s < n[r + i] && (n[r + i] = s), c > n[r + i + 3] && (n[r + i + 3] = c);
 	}
 }
-function g8(e, t) {
+function _8(e, t) {
 	let n = e[t + 3] - e[t], r = e[t + 4] - e[t + 1], i = e[t + 5] - e[t + 2];
 	return 2 * (n * r + r * i + i * n);
 }
-function _8(e, t, n, r, i, a) {
+function v8(e, t, n, r, i, a) {
 	let o = -1, s = 0;
-	if (a === 0) (o = Sb(t)) !== -1 && (s = (t[o] + t[o + 3]) / 2);
-	else if (a === 1) (o = Sb(e)) !== -1 && (s = v8(n, r, i, o));
+	if (a === 0) (o = Cb(t)) !== -1 && (s = (t[o] + t[o + 3]) / 2);
+	else if (a === 1) (o = Cb(e)) !== -1 && (s = y8(n, r, i, o));
 	else if (a === 2) {
-		let a = wb(e), c = gb * i, l = n.offset || 0, u = (r - l) * 6, d = (r + i - l) * 6;
+		let a = Tb(e), c = _b * i, l = n.offset || 0, u = (r - l) * 6, d = (r + i - l) * 6;
 		for (let e = 0; e < 3; e++) {
-			let r = t[e], l = (t[e + 3] - r) / o8;
-			if (i < s8) {
+			let r = t[e], l = (t[e + 3] - r) / s8;
+			if (i < c8) {
 				for (let t = 0; t < i; t++) {
 					let r = u + t * 6, i = n[r + 2 * e], a = t;
-					for (; a > 0 && n[p8[a - 1] + 2 * e] > i;) p8[a] = p8[a - 1], a--;
-					p8[a] = r;
+					for (; a > 0 && n[m8[a - 1] + 2 * e] > i;) m8[a] = m8[a - 1], a--;
+					m8[a] = r;
 				}
-				for (let e = 0; e < 3; e++) d8[e] = 1e400, d8[e + 3] = -1e400, f8[e] = 1e400, f8[e + 3] = -1e400;
-				for (let e = i - 1; e >= 0; e--) Cb(p8[e], n, f8), m8.set(f8, e * 6);
+				for (let e = 0; e < 3; e++) f8[e] = 1e400, f8[e + 3] = -1e400, p8[e] = 1e400, p8[e + 3] = -1e400;
+				for (let e = i - 1; e >= 0; e--) wb(m8[e], n, p8), h8.set(p8, e * 6);
 				for (let t = 0; t < i - 1; t++) {
-					Cb(p8[t], n, d8);
-					let r = n[p8[t + 1] + 2 * e];
-					if (n[p8[t] + 2 * e] === r) continue;
-					let l = t + 1, u = i - l, d = wb(d8) / a, f = g8(m8, l * 6) / a, p = 1 + gb * (d * l + f * u);
+					wb(m8[t], n, f8);
+					let r = n[m8[t + 1] + 2 * e];
+					if (n[m8[t] + 2 * e] === r) continue;
+					let l = t + 1, u = i - l, d = Tb(f8) / a, f = _8(h8, l * 6) / a, p = 1 + _b * (d * l + f * u);
 					p < c && (o = e, c = p, s = r);
 				}
 			} else {
-				for (let e = 0; e < o8; e++) {
-					c8[e] = 0;
-					for (let t = 0; t < 3; t++) l8[e * 6 + t] = 1e400, l8[e * 6 + t + 3] = -1e400;
+				for (let e = 0; e < s8; e++) {
+					l8[e] = 0;
+					for (let t = 0; t < 3; t++) u8[e * 6 + t] = 1e400, u8[e * 6 + t + 3] = -1e400;
 				}
 				for (let t = u; t < d; t += 6) {
 					let i = ~~((n[t + 2 * e] - r) / l);
-					i >= o8 && (i = 7), c8[i]++, h8(t, n, l8, i * 6);
+					i >= s8 && (i = 7), l8[i]++, g8(t, n, u8, i * 6);
 				}
-				for (let e = 0; e < 6; e++) u8[42 + e] = l8[42 + e];
+				for (let e = 0; e < 6; e++) d8[42 + e] = u8[42 + e];
 				for (let e = 6; e >= 0; e--) {
 					let t = e * 6, n = t + 6;
-					for (let e = 0; e < 3; e++) u8[t + e] = Math.min(l8[t + e], u8[n + e]), u8[t + e + 3] = Math.max(l8[t + e + 3], u8[n + e + 3]);
+					for (let e = 0; e < 3; e++) d8[t + e] = Math.min(u8[t + e], d8[n + e]), d8[t + e + 3] = Math.max(u8[t + e + 3], d8[n + e + 3]);
 				}
 				let t = 0;
 				for (let n = 0; n < 7; n++) {
-					let u = n * 6, d = c8[n];
-					if (d !== 0) for (let e = 0; e < 3; e++) t === 0 ? (d8[e] = l8[u + e], d8[e + 3] = l8[u + e + 3]) : (d8[e] = Math.min(d8[e], l8[u + e]), d8[e + 3] = Math.max(d8[e + 3], l8[u + e + 3]));
+					let u = n * 6, d = l8[n];
+					if (d !== 0) for (let e = 0; e < 3; e++) t === 0 ? (f8[e] = u8[u + e], f8[e + 3] = u8[u + e + 3]) : (f8[e] = Math.min(f8[e], u8[u + e]), f8[e + 3] = Math.max(f8[e + 3], u8[u + e + 3]));
 					t += d;
 					let f = 0, p = 0;
-					t !== 0 && (f = wb(d8) / a);
+					t !== 0 && (f = Tb(f8) / a);
 					let m = i - t;
-					m !== 0 && (p = g8(u8, u + 6) / a);
-					let h = 1 + gb * (f * t + p * m);
+					m !== 0 && (p = _8(d8, u + 6) / a);
+					let h = 1 + _b * (f * t + p * m);
 					h < c && (o = e, c = h, s = r + l + n * l);
 				}
 			}
@@ -15607,13 +15615,13 @@ function _8(e, t, n, r, i, a) {
 		pos: s
 	};
 }
-function v8(e, t, n, r) {
+function y8(e, t, n, r) {
 	let i = 0, a = e.offset;
 	for (let o = t, s = t + n; o < s; o++) i += e[(o - a) * 6 + r * 2];
 	return i / n;
 }
 // node_modules/three-mesh-bvh/src/core/build/sortUtils.js
-function y8(e, t, n, r, i, a) {
+function b8(e, t, n, r, i, a) {
 	let o = r, s = r + i - 1, c = a.pos, l = a.axis * 2, u = n.offset || 0;
 	for (;;) {
 		for (; o <= s && n[(o - u) * 6 + l] < c;) o++;
@@ -15632,51 +15640,51 @@ function y8(e, t, n, r, i, a) {
 	}
 }
 // node_modules/three-mesh-bvh/src/core/build/buildTree.js
-var b8 = 2 ** 32, x8 = /* @__PURE__ */ new Float32Array(6), S8 = /* @__PURE__ */ new Float32Array(6);
-function C8(e, t, n, r, i, a) {
+var x8 = 2 ** 32, S8 = /* @__PURE__ */ new Float32Array(6), C8 = /* @__PURE__ */ new Float32Array(6);
+function w8(e, t, n, r, i, a) {
 	let { maxDepth: o, verbose: s, targetLeafSize: c, _strictLeafSize: l = 1e400, strategy: u, onProgress: d, useSharedArrayBuffer: f = !1 } = i, p = e.primitiveBuffer, m = e.primitiveBufferStride, h = new (f ? SharedArrayBuffer : ArrayBuffer)(32 * Math.max(1, 2 * Math.ceil(r) - 1)), g = new Float32Array(h), _ = new Uint32Array(h), v = new Uint16Array(h), y = 0, b = !1;
-	return a8(t, n, r, x8, S8), S(n, r, 0), h.slice(0, y * 32);
+	return o8(t, n, r, S8, C8), S(n, r, 0), h.slice(0, y * 32);
 	function x(e, t, n) {
 		let r = e * 2;
-		_[e + 6] = t, v[r + 14] = n, v[r + 15] = _b, function(e) {
+		_[e + 6] = t, v[r + 14] = n, v[r + 15] = vb, function(e) {
 			d && d((e - a.offset) / a.count);
 		}(t + n);
 	}
 	function S(e, n, r) {
 		let i = y++, a = i * 8;
-		g.set(x8, a), !b && r >= o && (b = !0, s && console.warn(`BVH: Max depth of ${o} reached when generating BVH. Consider increasing maxDepth.`));
+		g.set(S8, a), !b && r >= o && (b = !0, s && console.warn(`BVH: Max depth of ${o} reached when generating BVH. Consider increasing maxDepth.`));
 		let d = n > l;
 		if (n <= c && !d || r >= o) {
 			x(a, e, n);
 			return;
 		}
-		let f = _8(x8, S8, t, e, n, u), h = f.axis === -1 ? -1 : y8(p, m, t, e, n, f);
+		let f = v8(S8, C8, t, e, n, u), h = f.axis === -1 ? -1 : b8(p, m, t, e, n, f);
 		if (f.axis === -1 || h === e || h === e + n) {
 			if (!d) {
 				x(a, e, n);
 				return;
 			}
-			f.axis = Math.max(0, Sb(x8)), h = e + Math.max(1, Math.floor(n / 2));
+			f.axis = Math.max(0, Cb(S8)), h = e + Math.max(1, Math.floor(n / 2));
 		}
 		_[a + 7] = f.axis;
 		let v = h - e;
-		a8(t, e, v, x8, S8), S(e, v, r + 1);
+		o8(t, e, v, S8, C8), S(e, v, r + 1);
 		let C = y - i;
-		if (C > b8) throw Error("MeshBVH: Cannot store relative child node offset greater than 32 bits.");
+		if (C > x8) throw Error("MeshBVH: Cannot store relative child node offset greater than 32 bits.");
 		_[a + 6] = C;
 		let w = n - v;
-		a8(t, h, w, x8, S8), S(h, w, r + 1);
+		o8(t, h, w, S8, C8), S(h, w, r + 1);
 	}
 }
-function w8(e, t) {
+function T8(e, t) {
 	let n = e.getRootRanges(t.range), r = n[0], i = n[n.length - 1], a = {
 		offset: r.offset,
 		count: i.offset + i.count - r.offset
 	}, o = new Float32Array(6 * a.count);
-	o.offset = a.offset, e.computePrimitiveBounds(a.offset, a.count, o), e._roots = n.map((n) => C8(e, o, n.offset, n.count, t, a));
+	o.offset = a.offset, e.computePrimitiveBounds(a.offset, a.count, o), e._roots = n.map((n) => w8(e, o, n.offset, n.count, t, a));
 }
 // node_modules/three-mesh-bvh/src/utils/PrimitivePool.js
-var T8 = class {
+var E8 = class {
 	constructor(e) {
 		this._getNewPrimitive = e, this._primitives = [];
 	}
@@ -15687,7 +15695,7 @@ var T8 = class {
 	releasePrimitive(e) {
 		this._primitives.push(e);
 	}
-}, E8 = /* @__PURE__ */ new class {
+}, ex = /* @__PURE__ */ new class {
 	constructor() {
 		this.float32Array = null, this.uint16Array = null, this.uint32Array = null;
 		let e = [], t = null;
@@ -15697,111 +15705,111 @@ var T8 = class {
 			t = null, this.float32Array = null, this.uint16Array = null, this.uint32Array = null, e.length !== 0 && this.setBuffer(e.pop());
 		};
 	}
-}(), ex, tx, nx = [], rx = /* @__PURE__ */ new T8(() => new ca());
-function ix(e, t, n, r, i, a) {
-	ex = rx.getPrimitive(), tx = rx.getPrimitive(), nx.push(ex, tx), E8.setBuffer(e._roots[t]);
-	let o = ax(0, e.geometry, n, r, i, a);
-	E8.clearBuffer(), rx.releasePrimitive(ex), rx.releasePrimitive(tx), nx.pop(), nx.pop();
-	let s = nx.length;
-	return s > 0 && (tx = nx[s - 1], ex = nx[s - 2]), o;
+}(), tx, nx, rx = [], ix = /* @__PURE__ */ new E8(() => new ca());
+function ax(e, t, n, r, i, a) {
+	tx = ix.getPrimitive(), nx = ix.getPrimitive(), rx.push(tx, nx), ex.setBuffer(e._roots[t]);
+	let o = ox(0, e.geometry, n, r, i, a);
+	ex.clearBuffer(), ix.releasePrimitive(tx), ix.releasePrimitive(nx), rx.pop(), rx.pop();
+	let s = rx.length;
+	return s > 0 && (nx = rx[s - 1], tx = rx[s - 2]), o;
 }
-function ax(e, t, n, r, i = null, a = 0, o = 0) {
-	let { float32Array: s, uint16Array: c, uint32Array: l } = E8, u = e * 2;
-	if (Tb(u, c)) {
-		let t = Eb(e, l), n = e8(u, c);
-		return xb(i8(e), s, ex), r(t, n, !1, o, a + e / 8, ex);
+function ox(e, t, n, r, i = null, a = 0, o = 0) {
+	let { float32Array: s, uint16Array: c, uint32Array: l } = ex, u = e * 2;
+	if (Eb(u, c)) {
+		let t = e8(e, l), n = t8(u, c);
+		return Sb(a8(e), s, tx), r(t, n, !1, o, a + e / 8, tx);
 	}
 	{
-		let u = t8(e), d = n8(e, l), f = u, p = d, m, h, g, _;
-		if (i && (g = ex, _ = tx, xb(i8(f), s, g), xb(i8(p), s, _), m = i(g), (h = i(_)) < m)) {
+		let u = n8(e), d = r8(e, l), f = u, p = d, m, h, g, _;
+		if (i && (g = tx, _ = nx, Sb(a8(f), s, g), Sb(a8(p), s, _), m = i(g), (h = i(_)) < m)) {
 			f = d, p = u;
 			let e = m;
 			m = h, h = e, g = _;
 		}
-		g || (g = ex, xb(i8(f), s, g));
-		let v = Tb(f * 2, c), y = n(g, v, m, o + 1, a + f / 8), b;
+		g || (g = tx, Sb(a8(f), s, g));
+		let v = Eb(f * 2, c), y = n(g, v, m, o + 1, a + f / 8), b;
 		if (y === 2) {
 			let e = w(f);
 			b = r(e, T(f) - e, !0, o + 1, a + f / 8, g);
-		} else b = y && ax(f, t, n, r, i, a, o + 1);
+		} else b = y && ox(f, t, n, r, i, a, o + 1);
 		if (b) return !0;
-		_ = tx, xb(i8(p), s, _);
-		let x = Tb(p * 2, c), S = n(_, x, h, o + 1, a + p / 8), C;
+		_ = nx, Sb(a8(p), s, _);
+		let x = Eb(p * 2, c), S = n(_, x, h, o + 1, a + p / 8), C;
 		if (S === 2) {
 			let e = w(p);
 			C = r(e, T(p) - e, !0, o + 1, a + p / 8, _);
-		} else C = S && ax(p, t, n, r, i, a, o + 1);
+		} else C = S && ox(p, t, n, r, i, a, o + 1);
 		return !!C;
 		function w(e) {
-			let { uint16Array: t, uint32Array: n } = E8, r = e * 2;
-			for (; !Tb(r, t);) e = t8(e), r = e * 2;
-			return Eb(e, n);
+			let { uint16Array: t, uint32Array: n } = ex, r = e * 2;
+			for (; !Eb(r, t);) e = n8(e), r = e * 2;
+			return e8(e, n);
 		}
 		function T(e) {
-			let { uint16Array: t, uint32Array: n } = E8, r = e * 2;
-			for (; !Tb(r, t);) e = n8(e, n), r = e * 2;
-			return Eb(e, n) + e8(r, t);
+			let { uint16Array: t, uint32Array: n } = ex, r = e * 2;
+			for (; !Eb(r, t);) e = r8(e, n), r = e * 2;
+			return e8(e, n) + t8(r, t);
 		}
 	}
 }
 // node_modules/three-mesh-bvh/src/core/cast/bvhcast.js
-var ox = /* @__PURE__ */ new E8.constructor(), sx = /* @__PURE__ */ new E8.constructor(), cx = /* @__PURE__ */ new T8(() => new ca()), lx = /* @__PURE__ */ new ca(), ux = /* @__PURE__ */ new ca(), dx = /* @__PURE__ */ new ca(), fx = /* @__PURE__ */ new ca(), px = !1;
-function mx(e, t, n, r) {
-	if (px) throw Error("MeshBVH: Recursive calls to bvhcast not supported.");
-	px = !0;
+var sx = /* @__PURE__ */ new ex.constructor(), cx = /* @__PURE__ */ new ex.constructor(), lx = /* @__PURE__ */ new E8(() => new ca()), ux = /* @__PURE__ */ new ca(), dx = /* @__PURE__ */ new ca(), fx = /* @__PURE__ */ new ca(), px = /* @__PURE__ */ new ca(), mx = !1;
+function hx(e, t, n, r) {
+	if (mx) throw Error("MeshBVH: Recursive calls to bvhcast not supported.");
+	mx = !0;
 	let i = e._roots, a = t._roots, o, s = 0, c = 0, l = new Y().copy(n).invert();
 	for (let e = 0, t = i.length; e < t; e++) {
-		ox.setBuffer(i[e]), c = 0;
-		let t = cx.getPrimitive();
-		xb(i8(0), ox.float32Array, t), t.applyMatrix4(l);
-		for (let e = 0, i = a.length; e < i && (sx.setBuffer(a[e]), o = hx(0, 0, n, l, r, s, c, 0, 0, t), sx.clearBuffer(), c += a[e].byteLength / 32, !o); e++);
-		if (cx.releasePrimitive(t), ox.clearBuffer(), s += i[e].byteLength / 32, o) break;
+		sx.setBuffer(i[e]), c = 0;
+		let t = lx.getPrimitive();
+		Sb(a8(0), sx.float32Array, t), t.applyMatrix4(l);
+		for (let e = 0, i = a.length; e < i && (cx.setBuffer(a[e]), o = gx(0, 0, n, l, r, s, c, 0, 0, t), cx.clearBuffer(), c += a[e].byteLength / 32, !o); e++);
+		if (lx.releasePrimitive(t), sx.clearBuffer(), s += i[e].byteLength / 32, o) break;
 	}
-	return px = !1, o;
+	return mx = !1, o;
 }
-function hx(e, t, n, r, i, a = 0, o = 0, s = 0, c = 0, l = null, u = !1) {
+function gx(e, t, n, r, i, a = 0, o = 0, s = 0, c = 0, l = null, u = !1) {
 	let d, f;
-	u ? (d = sx, f = ox) : (d = ox, f = sx);
-	let p = d.float32Array, m = d.uint32Array, h = d.uint16Array, g = f.float32Array, _ = f.uint32Array, v = f.uint16Array, y = e * 2, b = t * 2, x = Tb(y, h), S = Tb(b, v), C = !1;
-	if (S && x) C = u ? i(Eb(t, _), e8(t * 2, v), Eb(e, m), e8(e * 2, h), c, o + t / 8, s, a + e / 8) : i(Eb(e, m), e8(e * 2, h), Eb(t, _), e8(t * 2, v), s, a + e / 8, c, o + t / 8);
+	u ? (d = cx, f = sx) : (d = sx, f = cx);
+	let p = d.float32Array, m = d.uint32Array, h = d.uint16Array, g = f.float32Array, _ = f.uint32Array, v = f.uint16Array, y = e * 2, b = t * 2, x = Eb(y, h), S = Eb(b, v), C = !1;
+	if (S && x) C = u ? i(e8(t, _), t8(t * 2, v), e8(e, m), t8(e * 2, h), c, o + t / 8, s, a + e / 8) : i(e8(e, m), t8(e * 2, h), e8(t, _), t8(t * 2, v), s, a + e / 8, c, o + t / 8);
 	else if (S) {
-		let l = cx.getPrimitive();
-		xb(i8(t), g, l), l.applyMatrix4(n);
-		let d = t8(e), f = n8(e, m);
-		xb(i8(d), p, lx), xb(i8(f), p, ux);
-		let h = l.intersectsBox(lx), _ = l.intersectsBox(ux);
-		C = h && hx(t, d, r, n, i, o, a, c, s + 1, l, !u) || _ && hx(t, f, r, n, i, o, a, c, s + 1, l, !u), cx.releasePrimitive(l);
+		let l = lx.getPrimitive();
+		Sb(a8(t), g, l), l.applyMatrix4(n);
+		let d = n8(e), f = r8(e, m);
+		Sb(a8(d), p, ux), Sb(a8(f), p, dx);
+		let h = l.intersectsBox(ux), _ = l.intersectsBox(dx);
+		C = h && gx(t, d, r, n, i, o, a, c, s + 1, l, !u) || _ && gx(t, f, r, n, i, o, a, c, s + 1, l, !u), lx.releasePrimitive(l);
 	} else {
-		let d = t8(t), f = n8(t, _);
-		xb(i8(d), g, dx), xb(i8(f), g, fx);
-		let h = l.intersectsBox(dx), v = l.intersectsBox(fx);
-		if (h && v) C = hx(e, d, n, r, i, a, o, s, c + 1, l, u) || hx(e, f, n, r, i, a, o, s, c + 1, l, u);
+		let d = n8(t), f = r8(t, _);
+		Sb(a8(d), g, fx), Sb(a8(f), g, px);
+		let h = l.intersectsBox(fx), v = l.intersectsBox(px);
+		if (h && v) C = gx(e, d, n, r, i, a, o, s, c + 1, l, u) || gx(e, f, n, r, i, a, o, s, c + 1, l, u);
 		else if (h) {
-			if (x) C = hx(e, d, n, r, i, a, o, s, c + 1, l, u);
+			if (x) C = gx(e, d, n, r, i, a, o, s, c + 1, l, u);
 			else {
-				let t = cx.getPrimitive();
-				t.copy(dx).applyMatrix4(n);
-				let l = t8(e), f = n8(e, m);
-				xb(i8(l), p, lx), xb(i8(f), p, ux);
-				let h = t.intersectsBox(lx), g = t.intersectsBox(ux);
-				C = h && hx(d, l, r, n, i, o, a, c, s + 1, t, !u) || g && hx(d, f, r, n, i, o, a, c, s + 1, t, !u), cx.releasePrimitive(t);
+				let t = lx.getPrimitive();
+				t.copy(fx).applyMatrix4(n);
+				let l = n8(e), f = r8(e, m);
+				Sb(a8(l), p, ux), Sb(a8(f), p, dx);
+				let h = t.intersectsBox(ux), g = t.intersectsBox(dx);
+				C = h && gx(d, l, r, n, i, o, a, c, s + 1, t, !u) || g && gx(d, f, r, n, i, o, a, c, s + 1, t, !u), lx.releasePrimitive(t);
 			}
 		} else if (v) {
-			if (x) C = hx(e, f, n, r, i, a, o, s, c + 1, l, u);
+			if (x) C = gx(e, f, n, r, i, a, o, s, c + 1, l, u);
 			else {
-				let t = cx.getPrimitive();
-				t.copy(fx).applyMatrix4(n);
-				let l = t8(e), d = n8(e, m);
-				xb(i8(l), p, lx), xb(i8(d), p, ux);
-				let h = t.intersectsBox(lx), g = t.intersectsBox(ux);
-				C = h && hx(f, l, r, n, i, o, a, c, s + 1, t, !u) || g && hx(f, d, r, n, i, o, a, c, s + 1, t, !u), cx.releasePrimitive(t);
+				let t = lx.getPrimitive();
+				t.copy(px).applyMatrix4(n);
+				let l = n8(e), d = r8(e, m);
+				Sb(a8(l), p, ux), Sb(a8(d), p, dx);
+				let h = t.intersectsBox(ux), g = t.intersectsBox(dx);
+				C = h && gx(f, l, r, n, i, o, a, c, s + 1, t, !u) || g && gx(f, d, r, n, i, o, a, c, s + 1, t, !u), lx.releasePrimitive(t);
 			}
 		}
 	}
 	return C;
 }
 // node_modules/three-mesh-bvh/src/core/BVHTraversalHelper.js
-var gx = new class {
+var _x = new class {
 	constructor() {
 		let e = null, t = null, n = null, r = !1;
 		this.root = null, this.buffer = null, this.uint32Array = null, this.uint16Array = null, this.setBVH = (i, a) => {
@@ -15811,17 +15819,17 @@ var gx = new class {
 			this.root = null, this.buffer = e = null, this.uint16Array = n = null, this.uint32Array = t = null;
 		}, this.getRangeStart = (e) => {
 			let r = e * 2;
-			for (; !Tb(r, n);) e = t8(e), r = e * 2;
-			return Eb(e, t);
+			for (; !Eb(r, n);) e = n8(e), r = e * 2;
+			return e8(e, t);
 		}, this.getRangeEnd = (e) => {
 			let r = e * 2;
-			for (; !Tb(r, n);) e = n8(e, t), r = e * 2;
-			return Eb(e, t) + e8(r, n);
+			for (; !Eb(r, n);) e = r8(e, t), r = e * 2;
+			return e8(e, t) + t8(r, n);
 		};
 		let i = (e, r, a) => {
-			let o = Tb(r * 2, n);
+			let o = Eb(r * 2, n);
 			if (!e(a, o, r) && !o) {
-				let n = t8(r), o = n8(r, t);
+				let n = n8(r), o = r8(r, t);
 				i(e, n, a + 1), i(e, o, a + 1);
 			}
 		};
@@ -15840,23 +15848,23 @@ var gx = new class {
 					return r(i, a, new Float32Array(e, o * 4, 6), c, l);
 				}
 				{
-					let n = r8(o, t);
+					let n = i8(o, t);
 					return r(i, a, new Float32Array(e, o * 4, 6), n);
 				}
 			});
 		};
 	}
-}(), _x = /* @__PURE__ */ new ca(), vx = /* @__PURE__ */ new Float32Array(6);
+}(), vx = /* @__PURE__ */ new ca(), yx = /* @__PURE__ */ new Float32Array(6);
 typeof window < "u" && (window.__THREE_MESH_BVH__ ? console.warn("three-mesh-bvh: Multiple instances of three-mesh-bvh being imported.") : window.__THREE_MESH_BVH__ = "0.10.1");
-var yx = class {
+var bx = class {
 	constructor() {
 		this._roots = null, this.primitiveBuffer = null, this.primitiveBufferStride = null;
 	}
 	init(e) {
 		e = {
-			...bb,
+			...xb,
 			...e
-		}, w8(this, e);
+		}, T8(this, e);
 	}
 	getRootRanges() {
 		throw Error("BVH: getRootRanges() not implemented");
@@ -15867,8 +15875,8 @@ var yx = class {
 	writePrimitiveRangeBounds(e, t, n, r) {
 		let i = 1e400, a = 1e400, o = 1e400, s = -1e400, c = -1e400, l = -1e400;
 		for (let n = e, r = e + t; n < r; n++) {
-			this.writePrimitiveBounds(n, vx, 0);
-			let [e, t, r, u, d, f] = vx;
+			this.writePrimitiveBounds(n, yx, 0);
+			let [e, t, r, u, d, f] = yx;
 			e < i && (i = e), u > s && (s = u), t < a && (a = t), d > c && (c = d), r < o && (o = r), f > l && (l = f);
 		}
 		return n[r + 0] = i, n[r + 1] = a, n[r + 2] = o, n[r + 3] = s, n[r + 4] = c, n[r + 5] = l, n;
@@ -15876,9 +15884,9 @@ var yx = class {
 	computePrimitiveBounds(e, t, n) {
 		let r = n.offset || 0;
 		for (let i = e, a = e + t; i < a; i++) {
-			this.writePrimitiveBounds(i, vx, 0);
-			let [e, t, a, o, s, c] = vx, l = (e + o) / 2, u = (t + s) / 2, d = (a + c) / 2, f = (o - e) / 2, p = (s - t) / 2, m = (c - a) / 2, h = (i - r) * 6;
-			n[h + 0] = l, n[h + 1] = f + (Math.abs(l) + f) * vb, n[h + 2] = u, n[h + 3] = p + (Math.abs(u) + p) * vb, n[h + 4] = d, n[h + 5] = m + (Math.abs(d) + m) * vb;
+			this.writePrimitiveBounds(i, yx, 0);
+			let [e, t, a, o, s, c] = yx, l = (e + o) / 2, u = (t + s) / 2, d = (a + c) / 2, f = (o - e) / 2, p = (s - t) / 2, m = (c - a) / 2, h = (i - r) * 6;
+			n[h + 0] = l, n[h + 1] = f + (Math.abs(l) + f) * yb, n[h + 2] = u, n[h + 3] = p + (Math.abs(u) + p) * yb, n[h + 4] = d, n[h + 5] = m + (Math.abs(d) + m) * yb;
 		}
 		return n;
 	}
@@ -15896,13 +15904,13 @@ var yx = class {
 				let r = t[n], i = new Uint32Array(r), a = new Uint16Array(r), o = r.byteLength / 32;
 				for (let t = 0; t < o; t++) {
 					let n = 8 * t;
-					Tb(2 * n, a) && (i[n + 6] += e);
+					Eb(2 * n, a) && (i[n + 6] += e);
 				}
 			}
 		}
 	}
 	traverse(e, t = 0) {
-		gx.setBVH(this, t), gx.traverse(e), gx.reset();
+		_x.setBVH(this, t), _x.traverse(e), _x.reset();
 	}
 	refit() {
 		let e = this._roots;
@@ -15910,11 +15918,11 @@ var yx = class {
 			let n = e[t], r = new Uint32Array(n), i = new Uint16Array(n), a = new Float32Array(n), o = n.byteLength / 32;
 			for (let e = o - 1; e >= 0; e--) {
 				let t = e * 8, n = t * 2;
-				if (Tb(n, i)) {
-					let e = Eb(t, r), o = e8(n, i);
-					this.writePrimitiveRangeBounds(e, o, vx, 0), a.set(vx, t);
+				if (Eb(n, i)) {
+					let e = e8(t, r), o = t8(n, i);
+					this.writePrimitiveRangeBounds(e, o, yx, 0), a.set(yx, t);
 				} else {
-					let e = t8(t), n = n8(t, r);
+					let e = n8(t), n = r8(t, r);
 					for (let r = 0; r < 3; r++) {
 						let i = a[e + r], o = a[e + r + 3], s = a[n + r], c = a[n + r + 3];
 						a[t + r] = i < s ? i : s, a[t + r + 3] = o > c ? o : c;
@@ -15925,7 +15933,7 @@ var yx = class {
 	}
 	getBoundingBox(e) {
 		return e.makeEmpty(), this._roots.forEach((t) => {
-			xb(0, new Float32Array(t), _x), e.union(_x);
+			Sb(0, new Float32Array(t), vx), e.union(vx);
 		}), e;
 	}
 	shapecast(e) {
@@ -15937,40 +15945,40 @@ var yx = class {
 		let s = !1, c = 0, l = this._roots;
 		for (let e = 0, i = l.length; e < i; e++) {
 			let i = l[e];
-			if (s = ix(this, e, n, r, t, c)) break;
+			if (s = ax(this, e, n, r, t, c)) break;
 			c += i.byteLength / 32;
 		}
 		return s;
 	}
 	bvhcast(e, t, n) {
 		let { intersectsRanges: r } = n;
-		return mx(this, e, t, r);
+		return hx(this, e, t, r);
 	}
 };
 // node_modules/three-mesh-bvh/src/utils/BufferUtils.js
-function bx() {
+function xx() {
 	return typeof SharedArrayBuffer < "u";
 }
 // node_modules/three-mesh-bvh/src/core/build/geometryUtils.js
-function xx(e) {
+function Sx(e) {
 	return e.index ? e.index.count : e.attributes.position.count;
 }
-function Sx(e) {
-	return xx(e) / 3;
+function Cx(e) {
+	return Sx(e) / 3;
 }
-function Cx(e, t = ArrayBuffer) {
+function wx(e, t = ArrayBuffer) {
 	return e > 65535 ? new Uint32Array(new t(4 * e)) : new Uint16Array(new t(2 * e));
 }
-function wx(e, t) {
+function Tx(e, t) {
 	if (!e.index) {
-		let n = e.attributes.position.count, r = Cx(n, t.useSharedArrayBuffer ? SharedArrayBuffer : ArrayBuffer);
+		let n = e.attributes.position.count, r = wx(n, t.useSharedArrayBuffer ? SharedArrayBuffer : ArrayBuffer);
 		e.setIndex(new Ea(r, 1));
 		for (let e = 0; e < n; e++) r[e] = e;
 	}
 }
-function Tx(e, t, n) {
+function Ex(e, t, n) {
 	let r = function(e, t, n) {
-		let r = xx(e) / n, i = t || e.drawRange, a = i.start / n, o = (i.start + i.count) / n, s = Math.max(0, a), c = Math.min(r, o) - s;
+		let r = Sx(e) / n, i = t || e.drawRange, a = i.start / n, o = (i.start + i.count) / n, s = Math.max(0, a), c = Math.min(r, o) - s;
 		return {
 			offset: Math.floor(s),
 			count: Math.floor(c)
@@ -15982,7 +15990,7 @@ function Tx(e, t, n) {
 		}));
 	}(e, n);
 	if (!i.length) return [r];
-	let a = [], o = r.offset, s = r.offset + r.count, c = xx(e) / n, l = [];
+	let a = [], o = r.offset, s = r.offset + r.count, c = Sx(e) / n, l = [];
 	for (let e of i) {
 		let { offset: t, count: n } = e, r = t, i = t + (isFinite(n) ? n : c - t);
 		r < s && i > o && (l.push({
@@ -16005,7 +16013,7 @@ function Tx(e, t, n) {
 	return a;
 }
 // node_modules/three-mesh-bvh/src/core/GeometryBVH.js
-function Ex(e, t) {
+function e5(e, t) {
 	let n = e[e.length - 1], r = n.offset + n.count > 2 ** 16, i = e.reduce((e, t) => e + t.count, 0), a = r ? 4 : 2, o = t ? new SharedArrayBuffer(i * a) : new ArrayBuffer(i * a), s = r ? new Uint32Array(o) : new Uint16Array(o), c = 0;
 	for (let t = 0; t < e.length; t++) {
 		let { offset: n, count: r } = e[t];
@@ -16014,7 +16022,7 @@ function Ex(e, t) {
 	}
 	return s;
 }
-var e5 = class extends yx {
+var t5 = class extends bx {
 	get indirect() {
 		return !!this._indirectBuffer;
 	}
@@ -16032,30 +16040,30 @@ var e5 = class extends yx {
 	constructor(e, t = {}) {
 		if (!e.isBufferGeometry) throw Error("BVH: Only BufferGeometries are supported.");
 		if (e.index && e.index.isInterleavedBufferAttribute) throw Error("BVH: InterleavedBufferAttribute is not supported for the index attribute.");
-		if (t.useSharedArrayBuffer && !bx()) throw Error("BVH: SharedArrayBuffer is not available.");
+		if (t.useSharedArrayBuffer && !xx()) throw Error("BVH: SharedArrayBuffer is not available.");
 		super(), this.geometry = e, this.resolvePrimitiveIndex = t.indirect ? (e) => this._indirectBuffer[e] : (e) => e, this.primitiveBuffer = null, this.primitiveBufferStride = null, this._indirectBuffer = null, (t = {
-			...bb,
+			...xb,
 			...t
-		})[yb] || this.init(t);
+		})[bb] || this.init(t);
 	}
 	init(e) {
 		let { geometry: t, primitiveStride: n } = this;
 		if (e.indirect) {
-			let r = Ex(Tx(t, e.range, n), e.useSharedArrayBuffer);
+			let r = e5(Ex(t, e.range, n), e.useSharedArrayBuffer);
 			this._indirectBuffer = r;
-		} else wx(t, e);
+		} else Tx(t, e);
 		super.init(e), !t.boundingBox && e.setBoundingBox && (t.boundingBox = this.getBoundingBox(new ca()));
 	}
 	getRootRanges(e) {
 		return this.indirect ? [{
 			offset: 0,
 			count: this._indirectBuffer.length
-		}] : Tx(this.geometry, e, this.primitiveStride);
+		}] : Ex(this.geometry, e, this.primitiveStride);
 	}
 	raycastObject3D() {
 		throw Error("BVH: raycastObject3D() not implemented");
 	}
-}, t5 = class {
+}, n5 = class {
 	constructor() {
 		this.min = 1e400, this.max = -1e400;
 	}
@@ -16079,7 +16087,7 @@ var e5 = class extends yx {
 		return this.min > e.max || e.min > this.max;
 	}
 };
-t5.prototype.setFromBox = (function() {
+n5.prototype.setFromBox = (function() {
 	let e = /* @__PURE__ */ new J();
 	return function(t, n) {
 		let r = n.min, i = n.max, a = 1e400, o = -1e400;
@@ -16092,7 +16100,7 @@ t5.prototype.setFromBox = (function() {
 	};
 })();
 // node_modules/three-mesh-bvh/src/math/MathUtilities.js
-var n5 = (function() {
+var r5 = (function() {
 	let e = /* @__PURE__ */ new J(), t = /* @__PURE__ */ new J(), n = /* @__PURE__ */ new J();
 	return function(r, i, a) {
 		let o = r.start, s = e, c = i.start, l = t;
@@ -16100,10 +16108,10 @@ var n5 = (function() {
 		let u = n.dot(l), d = l.dot(s), f = l.dot(l), p = n.dot(s), m = s.dot(s) * f - d * d, h, g;
 		h = m === 0 ? 0 : (u * d - p * f) / m, g = (u + h * d) / f, a.x = h, a.y = g;
 	};
-})(), r5 = (function() {
+})(), i5 = (function() {
 	let e = /* @__PURE__ */ new q(), t = /* @__PURE__ */ new J(), n = /* @__PURE__ */ new J();
 	return function(r, i, a, o) {
-		n5(r, i, e);
+		r5(r, i, e);
 		let s = e.x, c = e.y;
 		if (s >= 0 && s <= 1 && c >= 0 && c <= 1) r.at(s, a), i.at(c, o);
 		else if (s >= 0 && s <= 1) c < 0 ? i.at(0, o) : i.at(1, o), r.closestPointToPoint(o, !0, a);
@@ -16119,7 +16127,7 @@ var n5 = (function() {
 			a.copy(e), o.copy(d);
 		}
 	};
-})(), i5 = (function() {
+})(), a5 = (function() {
 	let e = /* @__PURE__ */ new J(), t = /* @__PURE__ */ new J(), n = /* @__PURE__ */ new Eo(), r = /* @__PURE__ */ new yh();
 	return function(i, a) {
 		let { radius: o, center: s } = i, { a: c, b: l, c: u } = a;
@@ -16131,15 +16139,15 @@ var n5 = (function() {
 		}
 		return !1;
 	};
-})(), a5 = [
+})(), o5 = [
 	"x",
 	"y",
 	"z"
-], o5 = 1e-15, s5 = o5 * o5;
-function c5(e) {
-	return Math.abs(e) < o5;
+], s5 = 1e-15, c5 = s5 * s5;
+function l5(e) {
+	return Math.abs(e) < s5;
 }
-var l5 = class extends sa {
+var u5 = class extends sa {
 	constructor(...e) {
 		super(...e), this.isExtendedTriangle = !0, this.satAxes = [
 			,
@@ -16151,14 +16159,14 @@ var l5 = class extends sa {
 			,
 			,
 			,
-		].fill().map(() => new t5()), this.points = [
+		].fill().map(() => new n5()), this.points = [
 			this.a,
 			this.b,
 			this.c
 		], this.plane = new Eo(), this.isDegenerateIntoSegment = !1, this.isDegenerateIntoPoint = !1, this.degenerateSegment = new yh(), this.needsUpdate = !0;
 	}
 	intersectsSphere(e) {
-		return i5(e, this);
+		return a5(e, this);
 	}
 	update() {
 		let e = this.a, t = this.b, n = this.c, r = this.points, i = this.satAxes, a = this.satBounds, o = i[0], s = a[0];
@@ -16170,10 +16178,10 @@ var l5 = class extends sa {
 		let f = i[3], p = a[3];
 		f.subVectors(n, e), p.setFromPoints(f, r);
 		let m = c.length(), h = u.length(), g = f.length();
-		this.isDegenerateIntoPoint = !1, this.isDegenerateIntoSegment = !1, m < o5 ? h < o5 || g < o5 ? this.isDegenerateIntoPoint = !0 : (this.isDegenerateIntoSegment = !0, this.degenerateSegment.start.copy(e), this.degenerateSegment.end.copy(n)) : h < o5 ? g < o5 ? this.isDegenerateIntoPoint = !0 : (this.isDegenerateIntoSegment = !0, this.degenerateSegment.start.copy(t), this.degenerateSegment.end.copy(e)) : g < o5 && (this.isDegenerateIntoSegment = !0, this.degenerateSegment.start.copy(n), this.degenerateSegment.end.copy(t)), this.plane.setFromNormalAndCoplanarPoint(o, e), this.needsUpdate = !1;
+		this.isDegenerateIntoPoint = !1, this.isDegenerateIntoSegment = !1, m < s5 ? h < s5 || g < s5 ? this.isDegenerateIntoPoint = !0 : (this.isDegenerateIntoSegment = !0, this.degenerateSegment.start.copy(e), this.degenerateSegment.end.copy(n)) : h < s5 ? g < s5 ? this.isDegenerateIntoPoint = !0 : (this.isDegenerateIntoSegment = !0, this.degenerateSegment.start.copy(t), this.degenerateSegment.end.copy(e)) : g < s5 && (this.isDegenerateIntoSegment = !0, this.degenerateSegment.start.copy(n), this.degenerateSegment.end.copy(t)), this.plane.setFromNormalAndCoplanarPoint(o, e), this.needsUpdate = !1;
 	}
 };
-l5.prototype.closestPointToSegment = (function() {
+u5.prototype.closestPointToSegment = (function() {
 	let e = /* @__PURE__ */ new J(), t = /* @__PURE__ */ new J(), n = /* @__PURE__ */ new yh();
 	return function(r, i = null, a = null) {
 		this.needsUpdate && this.update();
@@ -16181,12 +16189,12 @@ l5.prototype.closestPointToSegment = (function() {
 		if (this.plane.distanceToPoint(o) * this.plane.distanceToPoint(s) < 0 && this.plane.intersectLine(r, e) !== null && this.containsPoint(e)) return i && i.copy(e), a && a.copy(e), 0;
 		for (let o = 0; o < 3; o++) {
 			let s = (o + 1) % 3;
-			n.start.copy(c[o]), n.end.copy(c[s]), r5(n, r, e, t), (l = e.distanceToSquared(t)) < u && (u = l, i && i.copy(e), a && a.copy(t));
+			n.start.copy(c[o]), n.end.copy(c[s]), i5(n, r, e, t), (l = e.distanceToSquared(t)) < u && (u = l, i && i.copy(e), a && a.copy(t));
 		}
 		return this.closestPointToPoint(o, e), (l = o.distanceToSquared(e)) < u && (u = l, i && i.copy(e), a && a.copy(o)), this.closestPointToPoint(s, e), (l = s.distanceToSquared(e)) < u && (u = l, i && i.copy(e), a && a.copy(s)), Math.sqrt(u);
 	};
-})(), l5.prototype.intersectsTriangle = (function() {
-	let e = /* @__PURE__ */ new l5(), t = /* @__PURE__ */ new t5(), n = /* @__PURE__ */ new t5(), r = /* @__PURE__ */ new J(), i = /* @__PURE__ */ new J(), a = /* @__PURE__ */ new J(), o = /* @__PURE__ */ new J(), s = /* @__PURE__ */ new yh(), c = /* @__PURE__ */ new yh(), l = /* @__PURE__ */ new J(), u = /* @__PURE__ */ new q(), d = /* @__PURE__ */ new q();
+})(), u5.prototype.intersectsTriangle = (function() {
+	let e = /* @__PURE__ */ new u5(), t = /* @__PURE__ */ new n5(), n = /* @__PURE__ */ new n5(), r = /* @__PURE__ */ new J(), i = /* @__PURE__ */ new J(), a = /* @__PURE__ */ new J(), o = /* @__PURE__ */ new J(), s = /* @__PURE__ */ new yh(), c = /* @__PURE__ */ new yh(), l = /* @__PURE__ */ new J(), u = /* @__PURE__ */ new q(), d = /* @__PURE__ */ new q();
 	function f(e, i, a, s) {
 		let c = r;
 		!e.isDegenerateIntoPoint && !e.isDegenerateIntoSegment ? c.copy(e.plane.normal) : c.copy(i.plane.normal);
@@ -16217,15 +16225,15 @@ l5.prototype.closestPointToSegment = (function() {
 	}
 	function h(e, t, n, i) {
 		let a = t.degenerateSegment, o = e.plane.distanceToPoint(a.start), s = e.plane.distanceToPoint(a.end);
-		return c5(o) ? c5(s) ? f(e, t, n, i) : (n && (n.start.copy(a.start), n.end.copy(a.start)), e.containsPoint(a.start)) : c5(s) ? (n && (n.start.copy(a.end), n.end.copy(a.end)), e.containsPoint(a.end)) : e.plane.intersectLine(a, r) != null && (n && (n.start.copy(r), n.end.copy(r)), e.containsPoint(r));
+		return l5(o) ? l5(s) ? f(e, t, n, i) : (n && (n.start.copy(a.start), n.end.copy(a.start)), e.containsPoint(a.start)) : l5(s) ? (n && (n.start.copy(a.end), n.end.copy(a.end)), e.containsPoint(a.end)) : e.plane.intersectLine(a, r) != null && (n && (n.start.copy(r), n.end.copy(r)), e.containsPoint(r));
 	}
 	function g(e, t, n) {
 		let r = t.a;
-		return c5(e.plane.distanceToPoint(r)) && e.containsPoint(r) ? (n && (n.start.copy(r), n.end.copy(r)), !0) : !1;
+		return l5(e.plane.distanceToPoint(r)) && e.containsPoint(r) ? (n && (n.start.copy(r), n.end.copy(r)), !0) : !1;
 	}
 	function _(e, t, n) {
 		let i = e.degenerateSegment, a = t.a;
-		return i.closestPointToPoint(a, !0, r), a.distanceToSquared(r) < s5 && (n && (n.start.copy(a), n.end.copy(a)), !0);
+		return i.closestPointToPoint(a, !0, r), a.distanceToSquared(r) < c5 && (n && (n.start.copy(a), n.end.copy(a)), !0);
 	}
 	function v(e, t, n, o) {
 		if (e.isDegenerateIntoSegment) {
@@ -16233,13 +16241,13 @@ l5.prototype.closestPointToSegment = (function() {
 				let o = e.degenerateSegment, s = t.degenerateSegment, c = i, l = a;
 				o.delta(c), s.delta(l);
 				let u = r.subVectors(s.start, o.start), d = c.x * l.y - c.y * l.x;
-				if (c5(d)) return !1;
+				if (l5(d)) return !1;
 				let f = (u.x * l.y - u.y * l.x) / d, p = -(c.x * u.y - c.y * u.x) / d;
-				return f < 0 || f > 1 || p < 0 || p > 1 ? !1 : c5(o.start.z + c.z * f - (s.start.z + l.z * p)) ? (n && (n.start.copy(o.start).addScaledVector(c, f), n.end.copy(o.start).addScaledVector(c, f)), !0) : !1;
+				return f < 0 || f > 1 || p < 0 || p > 1 ? !1 : l5(o.start.z + c.z * f - (s.start.z + l.z * p)) ? (n && (n.start.copy(o.start).addScaledVector(c, f), n.end.copy(o.start).addScaledVector(c, f)), !0) : !1;
 			}
 			return t.isDegenerateIntoPoint ? _(e, t, n) : h(t, e, n, o);
 		}
-		if (e.isDegenerateIntoPoint) return t.isDegenerateIntoPoint ? t.a.distanceToSquared(e.a) < s5 && (n && (n.start.copy(e.a), n.end.copy(e.a)), !0) : t.isDegenerateIntoSegment ? _(t, e, n) : g(t, e, n);
+		if (e.isDegenerateIntoPoint) return t.isDegenerateIntoPoint ? t.a.distanceToSquared(e.a) < c5 && (n && (n.start.copy(e.a), n.end.copy(e.a)), !0) : t.isDegenerateIntoSegment ? _(t, e, n) : g(t, e, n);
 		if (t.isDegenerateIntoPoint) return g(e, t, n);
 		if (t.isDegenerateIntoSegment) return h(e, t, n, o);
 	}
@@ -16248,17 +16256,17 @@ l5.prototype.closestPointToSegment = (function() {
 		let o = v(this, t, n, r);
 		if (o !== void 0) return o;
 		let p = this.plane, h = t.plane, g = h.distanceToPoint(this.a), _ = h.distanceToPoint(this.b), y = h.distanceToPoint(this.c);
-		c5(g) && (g = 0), c5(_) && (_ = 0), c5(y) && (y = 0);
+		l5(g) && (g = 0), l5(_) && (_ = 0), l5(y) && (y = 0);
 		let b = g * _, x = g * y;
 		if (b > 0 && x > 0) return !1;
 		let S = p.distanceToPoint(t.a), C = p.distanceToPoint(t.b), w = p.distanceToPoint(t.c);
-		c5(S) && (S = 0), c5(C) && (C = 0), c5(w) && (w = 0);
+		l5(S) && (S = 0), l5(C) && (C = 0), l5(w) && (w = 0);
 		let T = S * C, E = S * w;
 		if (T > 0 && E > 0) return !1;
 		i.copy(p.normal), a.copy(h.normal);
 		let D = i.cross(a), O = 0, k = Math.abs(D.x), A = Math.abs(D.y);
 		A > k && (k = A, O = 1), Math.abs(D.z) > k && (O = 2);
-		let j = a5[O], M = this.a[j], N = this.b[j], P = this.c[j], F = t.a[j], I = t.b[j], L = t.c[j];
+		let j = o5[O], M = this.a[j], N = this.b[j], P = this.c[j], F = t.a[j], I = t.b[j], L = t.c[j];
 		if (m(this, M, N, P, b, x, g, _, y, u, s) || m(t, F, I, L, T, E, S, C, w, d, c)) return f(this, t, n, r);
 		if (u.y < u.x) {
 			let e = u.y;
@@ -16270,12 +16278,12 @@ l5.prototype.closestPointToSegment = (function() {
 		}
 		return u.y < d.x || d.y < u.x ? !1 : (n && (d.x > u.x ? n.start.copy(c.start) : n.start.copy(s.start), d.y < u.y ? n.end.copy(c.end) : n.end.copy(s.end)), !0);
 	};
-})(), l5.prototype.distanceToPoint = (function() {
+})(), u5.prototype.distanceToPoint = (function() {
 	let e = /* @__PURE__ */ new J();
 	return function(t) {
 		return this.closestPointToPoint(t, e), t.distanceTo(e);
 	};
-})(), l5.prototype.distanceToTriangle = (function() {
+})(), u5.prototype.distanceToTriangle = (function() {
 	let e = /* @__PURE__ */ new J(), t = /* @__PURE__ */ new J(), n = [
 		"a",
 		"b",
@@ -16296,7 +16304,7 @@ l5.prototype.closestPointToSegment = (function() {
 			r.set(this[u], this[d]);
 			for (let c = 0; c < 3; c++) {
 				let u = n[c], d = n[(c + 1) % 3];
-				i.set(a[u], a[d]), r5(r, i, e, t);
+				i.set(a[u], a[d]), i5(r, i, e, t);
 				let f = e.distanceToSquared(t);
 				f < l && (l = f, o && o.copy(e), s && s.copy(t));
 			}
@@ -16305,7 +16313,7 @@ l5.prototype.closestPointToSegment = (function() {
 	};
 })();
 // node_modules/three-mesh-bvh/src/math/OrientedBox.js
-var u5 = class {
+var d5 = class {
 	constructor(e, t, n) {
 		this.isOrientedBox = !0, this.min = new J(), this.max = new J(), this.matrix = new Y(), this.invMatrix = new Y(), this.points = Array(8).fill().map(() => new J()), this.satAxes = [
 			,
@@ -16315,11 +16323,11 @@ var u5 = class {
 			,
 			,
 			,
-		].fill().map(() => new t5()), this.alignedSatBounds = [
+		].fill().map(() => new n5()), this.alignedSatBounds = [
 			,
 			,
 			,
-		].fill().map(() => new t5()), this.needsUpdate = !1, e && this.min.copy(e), t && this.max.copy(t), n && this.matrix.copy(n);
+		].fill().map(() => new n5()), this.needsUpdate = !1, e && this.min.copy(e), t && this.max.copy(t), n && this.matrix.copy(n);
 	}
 	set(e, t, n) {
 		this.min.copy(e), this.max.copy(t), this.matrix.copy(n), this.needsUpdate = !0;
@@ -16328,7 +16336,7 @@ var u5 = class {
 		this.min.copy(e.min), this.max.copy(e.max), this.matrix.copy(e.matrix), this.needsUpdate = !0;
 	}
 };
-u5.prototype.update = function() {
+d5.prototype.update = function() {
 	let e = this.matrix, t = this.min, n = this.max, r = this.points;
 	for (let i = 0; i <= 1; i++) for (let a = 0; a <= 1; a++) for (let o = 0; o <= 1; o++) {
 		let s = r[+i | 2 * a | 4 * o];
@@ -16341,8 +16349,8 @@ u5.prototype.update = function() {
 	}
 	let s = this.alignedSatBounds;
 	s[0].setFromPointsField(r, "x"), s[1].setFromPointsField(r, "y"), s[2].setFromPointsField(r, "z"), this.invMatrix.copy(this.matrix).invert(), this.needsUpdate = !1;
-}, u5.prototype.intersectsBox = (function() {
-	let e = /* @__PURE__ */ new t5();
+}, d5.prototype.intersectsBox = (function() {
+	let e = /* @__PURE__ */ new n5();
 	return function(t) {
 		this.needsUpdate && this.update();
 		let n = t.min, r = t.max, i = this.satBounds, a = this.satAxes, o = this.alignedSatBounds;
@@ -16353,12 +16361,12 @@ u5.prototype.update = function() {
 		}
 		return !0;
 	};
-})(), u5.prototype.intersectsTriangle = (function() {
-	let e = /* @__PURE__ */ new l5(), t = [
+})(), d5.prototype.intersectsTriangle = (function() {
+	let e = /* @__PURE__ */ new u5(), t = [
 		,
 		,
 		,
-	], n = /* @__PURE__ */ new t5(), r = /* @__PURE__ */ new t5(), i = /* @__PURE__ */ new J();
+	], n = /* @__PURE__ */ new n5(), r = /* @__PURE__ */ new n5(), i = /* @__PURE__ */ new J();
 	return function(a) {
 		this.needsUpdate && this.update(), a.isExtendedTriangle ? a.needsUpdate && a.update() : (e.copy(a), e.update(), a = e);
 		let o = this.satBounds, s = this.satAxes;
@@ -16381,14 +16389,14 @@ u5.prototype.update = function() {
 		}
 		return !0;
 	};
-})(), u5.prototype.closestPointToPoint = function(e, t) {
+})(), d5.prototype.closestPointToPoint = function(e, t) {
 	return this.needsUpdate && this.update(), t.copy(e).applyMatrix4(this.invMatrix).clamp(this.min, this.max).applyMatrix4(this.matrix), t;
-}, u5.prototype.distanceToPoint = (function() {
+}, d5.prototype.distanceToPoint = (function() {
 	let e = new J();
 	return function(t) {
 		return this.closestPointToPoint(t, e), t.distanceTo(e);
 	};
-})(), u5.prototype.distanceToBox = (function() {
+})(), d5.prototype.distanceToBox = (function() {
 	let e = [
 		"x",
 		"y",
@@ -16418,7 +16426,7 @@ u5.prototype.update = function() {
 		for (let e = 0; e < 12; e++) {
 			let a = t[e];
 			for (let e = 0; e < 12; e++) {
-				r5(a, n[e], r, i);
+				i5(a, n[e], r, i);
 				let t = r.distanceToSquared(i);
 				if (t < p && (p = t, s && s.copy(r), c && c.copy(i), t < l)) return Math.sqrt(t);
 			}
@@ -16426,28 +16434,28 @@ u5.prototype.update = function() {
 		return Math.sqrt(p);
 	};
 })();
-var d5 = /* @__PURE__ */ new class extends T8 {
+var f5 = /* @__PURE__ */ new class extends E8 {
 	constructor() {
-		super(() => new l5());
+		super(() => new u5());
 	}
-}(), f5 = /* @__PURE__ */ new J(), p5 = /* @__PURE__ */ new J();
-function m5(e, t, n = {}, r = 0, i = 1e400) {
+}(), p5 = /* @__PURE__ */ new J(), m5 = /* @__PURE__ */ new J();
+function h5(e, t, n = {}, r = 0, i = 1e400) {
 	let a = r * r, o = i * i, s = 1e400, c = null;
 	if (e.shapecast({
-		boundsTraverseOrder: (e) => (f5.copy(t).clamp(e.min, e.max), f5.distanceToSquared(t)),
+		boundsTraverseOrder: (e) => (p5.copy(t).clamp(e.min, e.max), p5.distanceToSquared(t)),
 		intersectsBounds: (e, t, n) => n < s && n < o,
 		intersectsTriangle: (e, n) => {
-			e.closestPointToPoint(t, f5);
-			let r = t.distanceToSquared(f5);
-			return r < s && (p5.copy(f5), s = r, c = n), r < a;
+			e.closestPointToPoint(t, p5);
+			let r = t.distanceToSquared(p5);
+			return r < s && (m5.copy(p5), s = r, c = n), r < a;
 		}
 	}), s === 1e400) return null;
 	let l = Math.sqrt(s);
-	return n.point ? n.point.copy(p5) : n.point = p5.clone(), n.distance = l, n.faceIndex = c, n;
+	return n.point ? n.point.copy(m5) : n.point = m5.clone(), n.distance = l, n.faceIndex = c, n;
 }
 // node_modules/three-mesh-bvh/src/utils/ThreeRayIntersectUtilities.js
-var h5 = !0, g5 = /* @__PURE__ */ new J(), _5 = /* @__PURE__ */ new J(), v5 = /* @__PURE__ */ new J(), y5 = /* @__PURE__ */ new q(), b5 = /* @__PURE__ */ new q(), x5 = /* @__PURE__ */ new q(), S5 = /* @__PURE__ */ new J(), C5 = /* @__PURE__ */ new J(), w5 = /* @__PURE__ */ new J(), T5 = /* @__PURE__ */ new J();
-function E5(e, t, n, r, i, a, o, s) {
+var g5 = !0, _5 = /* @__PURE__ */ new J(), v5 = /* @__PURE__ */ new J(), y5 = /* @__PURE__ */ new J(), b5 = /* @__PURE__ */ new q(), x5 = /* @__PURE__ */ new q(), S5 = /* @__PURE__ */ new q(), C5 = /* @__PURE__ */ new J(), w5 = /* @__PURE__ */ new J(), T5 = /* @__PURE__ */ new J(), E5 = /* @__PURE__ */ new J();
+function e7(e, t, n, r, i, a, o, s) {
 	if ((a === 1 ? e.intersectTriangle(r, n, t, !0, i) : e.intersectTriangle(t, n, r, a !== 2, i)) === null) return null;
 	let c = e.origin.distanceTo(i);
 	return c < o || c > s ? null : {
@@ -16455,24 +16463,24 @@ function E5(e, t, n, r, i, a, o, s) {
 		point: i.clone()
 	};
 }
-function e7(e, t, n, r, i, a, o, s, c, l, u) {
-	g5.fromBufferAttribute(t, a), _5.fromBufferAttribute(t, o), v5.fromBufferAttribute(t, s);
-	let d = E5(e, g5, _5, v5, T5, c, l, u);
+function t7(e, t, n, r, i, a, o, s, c, l, u) {
+	_5.fromBufferAttribute(t, a), v5.fromBufferAttribute(t, o), y5.fromBufferAttribute(t, s);
+	let d = e7(e, _5, v5, y5, E5, c, l, u);
 	if (d) {
 		if (r) {
-			y5.fromBufferAttribute(r, a), b5.fromBufferAttribute(r, o), x5.fromBufferAttribute(r, s), d.uv = new q();
-			let e = sa.getInterpolation(T5, g5, _5, v5, y5, b5, x5, d.uv);
-			h5 || (d.uv = e);
+			b5.fromBufferAttribute(r, a), x5.fromBufferAttribute(r, o), S5.fromBufferAttribute(r, s), d.uv = new q();
+			let e = sa.getInterpolation(E5, _5, v5, y5, b5, x5, S5, d.uv);
+			g5 || (d.uv = e);
 		}
 		if (i) {
-			y5.fromBufferAttribute(i, a), b5.fromBufferAttribute(i, o), x5.fromBufferAttribute(i, s), d.uv1 = new q();
-			let e = sa.getInterpolation(T5, g5, _5, v5, y5, b5, x5, d.uv1);
-			h5 || (d.uv1 = e);
+			b5.fromBufferAttribute(i, a), x5.fromBufferAttribute(i, o), S5.fromBufferAttribute(i, s), d.uv1 = new q();
+			let e = sa.getInterpolation(E5, _5, v5, y5, b5, x5, S5, d.uv1);
+			g5 || (d.uv1 = e);
 		}
 		if (n) {
-			S5.fromBufferAttribute(n, a), C5.fromBufferAttribute(n, o), w5.fromBufferAttribute(n, s), d.normal = new J();
-			let t = sa.getInterpolation(T5, g5, _5, v5, S5, C5, w5, d.normal);
-			d.normal.dot(e.direction) > 0 && d.normal.multiplyScalar(-1), h5 || (d.normal = t);
+			C5.fromBufferAttribute(n, a), w5.fromBufferAttribute(n, o), T5.fromBufferAttribute(n, s), d.normal = new J();
+			let t = sa.getInterpolation(E5, _5, v5, y5, C5, w5, T5, d.normal);
+			d.normal.dot(e.direction) > 0 && d.normal.multiplyScalar(-1), g5 || (d.normal = t);
 		}
 		let t = {
 			a,
@@ -16481,17 +16489,17 @@ function e7(e, t, n, r, i, a, o, s, c, l, u) {
 			normal: new J(),
 			materialIndex: 0
 		};
-		if (sa.getNormal(g5, _5, v5, t.normal), d.face = t, d.faceIndex = a, h5) {
+		if (sa.getNormal(_5, v5, y5, t.normal), d.face = t, d.faceIndex = a, g5) {
 			let e = new J();
-			sa.getBarycoord(T5, g5, _5, v5, e), d.barycoord = e;
+			sa.getBarycoord(E5, _5, v5, y5, e), d.barycoord = e;
 		}
 	}
 	return d;
 }
-function t7(e) {
+function n7(e) {
 	return e && e.isMaterial ? e.side : e;
 }
-function n7(e, t, n, r, i, a, o) {
+function r7(e, t, n, r, i, a, o) {
 	let s = r * 3, c = s + 0, l = s + 1, u = s + 2, { index: d, groups: f } = e;
 	e.index && (c = d.getX(c), l = d.getX(l), u = d.getX(u));
 	let { position: p, normal: m, uv: h, uv1: g } = e.attributes;
@@ -16500,7 +16508,7 @@ function n7(e, t, n, r, i, a, o) {
 		for (let s = 0, d = f.length; s < d; s++) {
 			let { start: d, count: _, materialIndex: v } = f[s];
 			if (e >= d && e < d + _) {
-				let e = t7(t[v]), s = e7(n, p, m, h, g, c, l, u, e, a, o);
+				let e = n7(t[v]), s = t7(n, p, m, h, g, c, l, u, e, a, o);
 				if (s) {
 					if (s.faceIndex = r, s.face.materialIndex = v, i) i.push(s);
 					else return s;
@@ -16508,7 +16516,7 @@ function n7(e, t, n, r, i, a, o) {
 			}
 		}
 	} else {
-		let e = t7(t), s = e7(n, p, m, h, g, c, l, u, e, a, o);
+		let e = n7(t), s = t7(n, p, m, h, g, c, l, u, e, a, o);
 		if (s) {
 			if (s.faceIndex = r, s.face.materialIndex = 0, i) i.push(s);
 			else return s;
@@ -16517,35 +16525,35 @@ function n7(e, t, n, r, i, a, o) {
 	return null;
 }
 // node_modules/three-mesh-bvh/src/utils/TriangleUtilities.js
-function r7(e, t, n, r) {
+function i7(e, t, n, r) {
 	let i = e.a, a = e.b, o = e.c, s = t, c = t + 1, l = t + 2;
 	n && (s = n.getX(s), c = n.getX(c), l = n.getX(l)), i.x = r.getX(s), i.y = r.getY(s), i.z = r.getZ(s), a.x = r.getX(c), a.y = r.getY(c), a.z = r.getZ(c), o.x = r.getX(l), o.y = r.getY(l), o.z = r.getZ(l);
 }
-function i7(e, t, n, r, i, a, o) {
+function a7(e, t, n, r, i, a, o) {
 	let { geometry: s, _indirectBuffer: c } = e, l = 1e400, u = null;
 	for (let e = r, c = r + i; e < c; e++) {
 		let r;
-		(r = n7(s, t, n, e, null, a, o)) && r.distance < l && (u = r, l = r.distance);
+		(r = r7(s, t, n, e, null, a, o)) && r.distance < l && (u = r, l = r.distance);
 	}
 	return u;
 }
-function a7(e, t, n, r, i, a, o) {
+function o7(e, t, n, r, i, a, o) {
 	let { geometry: s } = n, { index: c } = s, l = s.attributes.position;
 	for (let n = e, s = t + e; n < s; n++) {
 		let e;
-		if (e = n, r7(o, e * 3, c, l), o.needsUpdate = !0, r(o, e, i, a)) return !0;
+		if (e = n, i7(o, e * 3, c, l), o.needsUpdate = !0, r(o, e, i, a)) return !0;
 	}
 	return !1;
 }
 // node_modules/three-mesh-bvh/src/core/cast/refit.generated.js
-function o7(e, t = null) {
+function s7(e, t = null) {
 	t && Array.isArray(t) && (t = new Set(t));
 	let n = e.geometry, r = n.index ? n.index.array : null, i = n.attributes.position, a, o, s, c, l = 0, u = e._roots;
 	for (let e = 0, t = u.length; e < t; e++) a = u[e], o = new Uint32Array(a), s = new Uint16Array(a), c = new Float32Array(a), d(0, l), l += a.byteLength;
 	function d(e, n, a = !1) {
 		let l = e * 2;
-		if (Tb(l, s)) {
-			let t = Eb(e, o), n = e8(l, s), a = 1e400, u = 1e400, d = 1e400, f = -1e400, p = -1e400, m = -1e400;
+		if (Eb(l, s)) {
+			let t = e8(e, o), n = t8(l, s), a = 1e400, u = 1e400, d = 1e400, f = -1e400, p = -1e400, m = -1e400;
 			for (let e = 3 * t, o = 3 * (t + n); e < o; e++) {
 				let t = r[e], n = i.getX(t), o = i.getY(t), s = i.getZ(t);
 				n < a && (a = n), n > f && (f = n), o < u && (u = o), o > p && (p = o), s < d && (d = s), s > m && (m = s);
@@ -16553,7 +16561,7 @@ function o7(e, t = null) {
 			return c[e + 0] !== a || c[e + 1] !== u || c[e + 2] !== d || c[e + 3] !== f || c[e + 4] !== p || c[e + 5] !== m ? (c[e + 0] = a, c[e + 1] = u, c[e + 2] = d, c[e + 3] = f, c[e + 4] = p, c[e + 5] = m, !0) : !1;
 		}
 		{
-			let r = t8(e), i = n8(e, o), s = a, l = !1, u = !1;
+			let r = n8(e), i = r8(e, o), s = a, l = !1, u = !1;
 			if (t) {
 				if (!s) {
 					let e = r / 8 + n / 32, a = i / 8 + n / 32;
@@ -16574,119 +16582,119 @@ function o7(e, t = null) {
 	}
 }
 // node_modules/three-mesh-bvh/src/core/utils/intersectUtils.js
-function s7(e, t, n, r, i) {
+function c7(e, t, n, r, i) {
 	let a, o, s, c, l, u, d = 1 / n.direction.x, f = 1 / n.direction.y, p = 1 / n.direction.z, m = n.origin.x, h = n.origin.y, g = n.origin.z, _ = t[e], v = t[e + 3], y = t[e + 1], b = t[e + 3 + 1], x = t[e + 2], S = t[e + 3 + 2];
 	return d >= 0 ? (a = (_ - m) * d, o = (v - m) * d) : (a = (v - m) * d, o = (_ - m) * d), f >= 0 ? (s = (y - h) * f, c = (b - h) * f) : (s = (b - h) * f, c = (y - h) * f), a > c || s > o || ((s > a || isNaN(a)) && (a = s), (c < o || isNaN(o)) && (o = c), p >= 0 ? (l = (x - g) * p, u = (S - g) * p) : (l = (S - g) * p, u = (x - g) * p), a > u || l > o) ? !1 : ((l > a || a !== a) && (a = l), (u < o || o !== o) && (o = u), a <= i && o >= r);
 }
-function c7(e, t, n, r, i, a, o) {
+function l7(e, t, n, r, i, a, o) {
 	let { geometry: s, _indirectBuffer: c } = e, l = 1e400, u = null;
 	for (let e = r, d = r + i; e < d; e++) {
 		let r;
-		(r = n7(s, t, n, c ? c[e] : e, null, a, o)) && r.distance < l && (u = r, l = r.distance);
+		(r = r7(s, t, n, c ? c[e] : e, null, a, o)) && r.distance < l && (u = r, l = r.distance);
 	}
 	return u;
 }
-function l7(e, t, n, r, i, a, o) {
+function u7(e, t, n, r, i, a, o) {
 	let { geometry: s } = n, { index: c } = s, l = s.attributes.position;
 	for (let s = e, u = t + e; s < u; s++) {
 		let e;
-		if (e = n.resolveTriangleIndex(s), r7(o, e * 3, c, l), o.needsUpdate = !0, r(o, e, i, a)) return !0;
+		if (e = n.resolveTriangleIndex(s), i7(o, e * 3, c, l), o.needsUpdate = !0, r(o, e, i, a)) return !0;
 	}
 	return !1;
 }
 // node_modules/three-mesh-bvh/src/core/cast/raycast.generated.js
-function u7(e, t, n, r, i, a, o) {
-	E8.setBuffer(e._roots[t]), s7(0, E8.float32Array, r, a, o) && d7(0, e, n, r, i, a, o), E8.clearBuffer();
-}
 function d7(e, t, n, r, i, a, o) {
-	let { float32Array: s, uint16Array: c, uint32Array: l } = E8, u = e * 2;
-	if (Tb(u, c)) (function(e, t, n, r, i, a, o, s) {
+	ex.setBuffer(e._roots[t]), c7(0, ex.float32Array, r, a, o) && f7(0, e, n, r, i, a, o), ex.clearBuffer();
+}
+function f7(e, t, n, r, i, a, o) {
+	let { float32Array: s, uint16Array: c, uint32Array: l } = ex, u = e * 2;
+	if (Eb(u, c)) (function(e, t, n, r, i, a, o, s) {
 		let { geometry: c, _indirectBuffer: l } = e;
-		for (let e = r, l = r + i; e < l; e++) n7(c, t, n, e, a, o, s);
-	})(t, n, r, Eb(e, l), e8(u, c), i, a, o);
+		for (let e = r, l = r + i; e < l; e++) r7(c, t, n, e, a, o, s);
+	})(t, n, r, e8(e, l), t8(u, c), i, a, o);
 	else {
-		let c = t8(e);
-		s7(c, s, r, a, o) && d7(c, t, n, r, i, a, o);
-		let u = n8(e, l);
-		s7(u, s, r, a, o) && d7(u, t, n, r, i, a, o);
+		let c = n8(e);
+		c7(c, s, r, a, o) && f7(c, t, n, r, i, a, o);
+		let u = r8(e, l);
+		c7(u, s, r, a, o) && f7(u, t, n, r, i, a, o);
 	}
 }
 // node_modules/three-mesh-bvh/src/core/cast/raycastFirst.generated.js
-var f7 = [
+var p7 = [
 	"x",
 	"y",
 	"z"
 ];
-function p7(e, t, n, r, i, a) {
-	E8.setBuffer(e._roots[t]);
-	let o = null;
-	return s7(0, E8.float32Array, r, i, a) && (o = m7(0, e, n, r, i, a)), E8.clearBuffer(), o;
-}
 function m7(e, t, n, r, i, a) {
-	let { float32Array: o, uint16Array: s, uint32Array: c } = E8, l = e * 2;
-	if (Tb(l, s)) return i7(t, n, r, Eb(e, c), e8(l, s), i, a);
+	ex.setBuffer(e._roots[t]);
+	let o = null;
+	return c7(0, ex.float32Array, r, i, a) && (o = h7(0, e, n, r, i, a)), ex.clearBuffer(), o;
+}
+function h7(e, t, n, r, i, a) {
+	let { float32Array: o, uint16Array: s, uint32Array: c } = ex, l = e * 2;
+	if (Eb(l, s)) return a7(t, n, r, e8(e, c), t8(l, s), i, a);
 	{
-		let s = r8(e, c), l = f7[s], u = r.direction[l] >= 0, d, f;
-		u ? (d = t8(e), f = n8(e, c)) : (d = n8(e, c), f = t8(e));
-		let p = s7(d, o, r, i, a) ? m7(d, t, n, r, i, a) : null;
+		let s = i8(e, c), l = p7[s], u = r.direction[l] >= 0, d, f;
+		u ? (d = n8(e), f = r8(e, c)) : (d = r8(e, c), f = n8(e));
+		let p = c7(d, o, r, i, a) ? h7(d, t, n, r, i, a) : null;
 		if (p) {
 			let e = p.point[l];
 			if (u ? e <= o[f + s] : e >= o[f + s + 3]) return p;
 		}
-		let m = s7(f, o, r, i, a) ? m7(f, t, n, r, i, a) : null;
+		let m = c7(f, o, r, i, a) ? h7(f, t, n, r, i, a) : null;
 		return p && m ? p.distance <= m.distance ? p : m : p || m || null;
 	}
 }
 // node_modules/three-mesh-bvh/src/core/cast/intersectsGeometry.generated.js
-var h7 = /* @__PURE__ */ new ca(), g7 = /* @__PURE__ */ new l5(), _7 = /* @__PURE__ */ new l5(), v7 = /* @__PURE__ */ new Y(), y7 = /* @__PURE__ */ new u5(), b7 = /* @__PURE__ */ new u5();
-function x7(e, t, n, r) {
-	E8.setBuffer(e._roots[t]);
-	let i = S7(0, e, n, r);
-	return E8.clearBuffer(), i;
+var g7 = /* @__PURE__ */ new ca(), _7 = /* @__PURE__ */ new u5(), v7 = /* @__PURE__ */ new u5(), y7 = /* @__PURE__ */ new Y(), b7 = /* @__PURE__ */ new d5(), x7 = /* @__PURE__ */ new d5();
+function S7(e, t, n, r) {
+	ex.setBuffer(e._roots[t]);
+	let i = C7(0, e, n, r);
+	return ex.clearBuffer(), i;
 }
-function S7(e, t, n, r, i = null) {
-	let { float32Array: a, uint16Array: o, uint32Array: s } = E8, c = e * 2;
-	if (i === null && (n.boundingBox || n.computeBoundingBox(), y7.set(n.boundingBox.min, n.boundingBox.max, r), i = y7), Tb(c, o)) {
-		let i = t.geometry, l = i.index, u = i.attributes.position, d = n.index, f = n.attributes.position, p = Eb(e, s), m = e8(c, o);
-		if (v7.copy(r).invert(), n.boundsTree) return xb(i8(e), a, b7), b7.matrix.copy(v7), b7.needsUpdate = !0, n.boundsTree.shapecast({
-			intersectsBounds: (e) => b7.intersectsBox(e),
+function C7(e, t, n, r, i = null) {
+	let { float32Array: a, uint16Array: o, uint32Array: s } = ex, c = e * 2;
+	if (i === null && (n.boundingBox || n.computeBoundingBox(), b7.set(n.boundingBox.min, n.boundingBox.max, r), i = b7), Eb(c, o)) {
+		let i = t.geometry, l = i.index, u = i.attributes.position, d = n.index, f = n.attributes.position, p = e8(e, s), m = t8(c, o);
+		if (y7.copy(r).invert(), n.boundsTree) return Sb(a8(e), a, x7), x7.matrix.copy(y7), x7.needsUpdate = !0, n.boundsTree.shapecast({
+			intersectsBounds: (e) => x7.intersectsBox(e),
 			intersectsTriangle: (e) => {
 				e.a.applyMatrix4(r), e.b.applyMatrix4(r), e.c.applyMatrix4(r), e.needsUpdate = !0;
-				for (let t = p * 3, n = (m + p) * 3; t < n; t += 3) if (r7(_7, t, l, u), _7.needsUpdate = !0, e.intersectsTriangle(_7)) return !0;
+				for (let t = p * 3, n = (m + p) * 3; t < n; t += 3) if (i7(v7, t, l, u), v7.needsUpdate = !0, e.intersectsTriangle(v7)) return !0;
 				return !1;
 			}
 		});
 		{
-			let e = Sx(n);
+			let e = Cx(n);
 			for (let t = p * 3, n = (m + p) * 3; t < n; t += 3) {
-				r7(g7, t, l, u), g7.a.applyMatrix4(v7), g7.b.applyMatrix4(v7), g7.c.applyMatrix4(v7), g7.needsUpdate = !0;
-				for (let t = 0, n = e * 3; t < n; t += 3) if (r7(_7, t, d, f), _7.needsUpdate = !0, g7.intersectsTriangle(_7)) return !0;
+				i7(_7, t, l, u), _7.a.applyMatrix4(y7), _7.b.applyMatrix4(y7), _7.c.applyMatrix4(y7), _7.needsUpdate = !0;
+				for (let t = 0, n = e * 3; t < n; t += 3) if (i7(v7, t, d, f), v7.needsUpdate = !0, _7.intersectsTriangle(v7)) return !0;
 			}
 		}
 	} else {
-		let o = t8(e), c = n8(e, s);
-		return xb(i8(o), a, h7), !!(i.intersectsBox(h7) && S7(o, t, n, r, i) || (xb(i8(c), a, h7), i.intersectsBox(h7) && S7(c, t, n, r, i)));
+		let o = n8(e), c = r8(e, s);
+		return Sb(a8(o), a, g7), !!(i.intersectsBox(g7) && C7(o, t, n, r, i) || (Sb(a8(c), a, g7), i.intersectsBox(g7) && C7(c, t, n, r, i)));
 	}
 }
 // node_modules/three-mesh-bvh/src/core/cast/closestPointToGeometry.generated.js
-var C7 = /* @__PURE__ */ new Y(), w7 = /* @__PURE__ */ new u5(), T7 = /* @__PURE__ */ new u5(), E7 = /* @__PURE__ */ new J(), e9 = /* @__PURE__ */ new J(), t9 = /* @__PURE__ */ new J(), n9 = /* @__PURE__ */ new J();
-function r9(e, t, n, r = {}, i = {}, a = 0, o = 1e400) {
-	t.boundingBox || t.computeBoundingBox(), w7.set(t.boundingBox.min, t.boundingBox.max, n), w7.needsUpdate = !0;
-	let s = e.geometry, c = s.attributes.position, l = s.index, u = t.attributes.position, d = t.index, f = d5.getPrimitive(), p = d5.getPrimitive(), m = E7, h = e9, g = null, _ = null;
-	i && (g = t9, _ = n9);
+var w7 = /* @__PURE__ */ new Y(), T7 = /* @__PURE__ */ new d5(), E7 = /* @__PURE__ */ new d5(), e9 = /* @__PURE__ */ new J(), t9 = /* @__PURE__ */ new J(), n9 = /* @__PURE__ */ new J(), r9 = /* @__PURE__ */ new J();
+function i9(e, t, n, r = {}, i = {}, a = 0, o = 1e400) {
+	t.boundingBox || t.computeBoundingBox(), T7.set(t.boundingBox.min, t.boundingBox.max, n), T7.needsUpdate = !0;
+	let s = e.geometry, c = s.attributes.position, l = s.index, u = t.attributes.position, d = t.index, f = f5.getPrimitive(), p = f5.getPrimitive(), m = e9, h = t9, g = null, _ = null;
+	i && (g = n9, _ = r9);
 	let v = 1e400, y = null, b = null;
-	return C7.copy(n).invert(), T7.matrix.copy(C7), e.shapecast({
-		boundsTraverseOrder: (e) => w7.distanceToBox(e),
-		intersectsBounds: (e, t, n) => n < v && n < o && (t && (T7.min.copy(e.min), T7.max.copy(e.max), T7.needsUpdate = !0), !0),
+	return w7.copy(n).invert(), E7.matrix.copy(w7), e.shapecast({
+		boundsTraverseOrder: (e) => T7.distanceToBox(e),
+		intersectsBounds: (e, t, n) => n < v && n < o && (t && (E7.min.copy(e.min), E7.max.copy(e.max), E7.needsUpdate = !0), !0),
 		intersectsRange: (e, r) => {
 			if (t.boundsTree) return t.boundsTree.shapecast({
-				boundsTraverseOrder: (e) => T7.distanceToBox(e),
+				boundsTraverseOrder: (e) => E7.distanceToBox(e),
 				intersectsBounds: (e, t, n) => n < v && n < o,
 				intersectsRange: (t, i) => {
 					for (let o = t, s = t + i; o < s; o++) {
-						r7(p, 3 * o, d, u), p.a.applyMatrix4(n), p.b.applyMatrix4(n), p.c.applyMatrix4(n), p.needsUpdate = !0;
+						i7(p, 3 * o, d, u), p.a.applyMatrix4(n), p.b.applyMatrix4(n), p.c.applyMatrix4(n), p.needsUpdate = !0;
 						for (let t = e, n = e + r; t < n; t++) {
-							r7(f, 3 * t, l, c), f.needsUpdate = !0;
+							i7(f, 3 * t, l, c), f.needsUpdate = !0;
 							let e = f.distanceToTriangle(p, m, g);
 							if (e < v && (h.copy(m), _ && _.copy(g), v = e, y = t, b = o), e < a) return !0;
 						}
@@ -16694,28 +16702,28 @@ function r9(e, t, n, r = {}, i = {}, a = 0, o = 1e400) {
 				}
 			});
 			{
-				let i = Sx(t);
+				let i = Cx(t);
 				for (let t = 0, o = i; t < o; t++) {
-					r7(p, 3 * t, d, u), p.a.applyMatrix4(n), p.b.applyMatrix4(n), p.c.applyMatrix4(n), p.needsUpdate = !0;
+					i7(p, 3 * t, d, u), p.a.applyMatrix4(n), p.b.applyMatrix4(n), p.c.applyMatrix4(n), p.needsUpdate = !0;
 					for (let n = e, i = e + r; n < i; n++) {
-						r7(f, 3 * n, l, c), f.needsUpdate = !0;
+						i7(f, 3 * n, l, c), f.needsUpdate = !0;
 						let e = f.distanceToTriangle(p, m, g);
 						if (e < v && (h.copy(m), _ && _.copy(g), v = e, y = n, b = t), e < a) return !0;
 					}
 				}
 			}
 		}
-	}), d5.releasePrimitive(f), d5.releasePrimitive(p), v === 1e400 ? null : (r.point ? r.point.copy(h) : r.point = h.clone(), r.distance = v, r.faceIndex = y, i && (i.point ? i.point.copy(_) : i.point = _.clone(), i.point.applyMatrix4(C7), h.applyMatrix4(C7), i.distance = h.sub(i.point).length(), i.faceIndex = b), r);
+	}), f5.releasePrimitive(f), f5.releasePrimitive(p), v === 1e400 ? null : (r.point ? r.point.copy(h) : r.point = h.clone(), r.distance = v, r.faceIndex = y, i && (i.point ? i.point.copy(_) : i.point = _.clone(), i.point.applyMatrix4(w7), h.applyMatrix4(w7), i.distance = h.sub(i.point).length(), i.faceIndex = b), r);
 }
 // node_modules/three-mesh-bvh/src/core/cast/refit_indirect.generated.js
-function i9(e, t = null) {
+function a9(e, t = null) {
 	t && Array.isArray(t) && (t = new Set(t));
 	let n = e.geometry, r = n.index ? n.index.array : null, i = n.attributes.position, a, o, s, c, l = 0, u = e._roots;
 	for (let e = 0, t = u.length; e < t; e++) a = u[e], o = new Uint32Array(a), s = new Uint16Array(a), c = new Float32Array(a), d(0, l), l += a.byteLength;
 	function d(n, a, l = !1) {
 		let u = n * 2;
-		if (Tb(u, s)) {
-			let t = Eb(n, o), a = e8(u, s), l = 1e400, d = 1e400, f = 1e400, p = -1e400, m = -1e400, h = -1e400;
+		if (Eb(u, s)) {
+			let t = e8(n, o), a = t8(u, s), l = 1e400, d = 1e400, f = 1e400, p = -1e400, m = -1e400, h = -1e400;
 			for (let n = t, o = t + a; n < o; n++) {
 				let t = 3 * e.resolveTriangleIndex(n);
 				for (let e = 0; e < 3; e++) {
@@ -16728,7 +16736,7 @@ function i9(e, t = null) {
 			return c[n + 0] !== l || c[n + 1] !== d || c[n + 2] !== f || c[n + 3] !== p || c[n + 4] !== m || c[n + 5] !== h ? (c[n + 0] = l, c[n + 1] = d, c[n + 2] = f, c[n + 3] = p, c[n + 4] = m, c[n + 5] = h, !0) : !1;
 		}
 		{
-			let e = t8(n), r = n8(n, o), i = l, s = !1, u = !1;
+			let e = n8(n), r = r8(n, o), i = l, s = !1, u = !1;
 			if (t) {
 				if (!i) {
 					let n = e / 8 + a / 32, o = r / 8 + a / 32;
@@ -16749,102 +16757,102 @@ function i9(e, t = null) {
 	}
 }
 // node_modules/three-mesh-bvh/src/core/cast/raycast_indirect.generated.js
-function a9(e, t, n, r, i, a, o) {
-	E8.setBuffer(e._roots[t]), s7(0, E8.float32Array, r, a, o) && o9(0, e, n, r, i, a, o), E8.clearBuffer();
-}
 function o9(e, t, n, r, i, a, o) {
-	let { float32Array: s, uint16Array: c, uint32Array: l } = E8, u = e * 2;
-	if (Tb(u, c)) (function(e, t, n, r, i, a, o, s) {
+	ex.setBuffer(e._roots[t]), c7(0, ex.float32Array, r, a, o) && s9(0, e, n, r, i, a, o), ex.clearBuffer();
+}
+function s9(e, t, n, r, i, a, o) {
+	let { float32Array: s, uint16Array: c, uint32Array: l } = ex, u = e * 2;
+	if (Eb(u, c)) (function(e, t, n, r, i, a, o, s) {
 		let { geometry: c, _indirectBuffer: l } = e;
-		for (let e = r, u = r + i; e < u; e++) n7(c, t, n, l ? l[e] : e, a, o, s);
-	})(t, n, r, Eb(e, l), e8(u, c), i, a, o);
+		for (let e = r, u = r + i; e < u; e++) r7(c, t, n, l ? l[e] : e, a, o, s);
+	})(t, n, r, e8(e, l), t8(u, c), i, a, o);
 	else {
-		let c = t8(e);
-		s7(c, s, r, a, o) && o9(c, t, n, r, i, a, o);
-		let u = n8(e, l);
-		s7(u, s, r, a, o) && o9(u, t, n, r, i, a, o);
+		let c = n8(e);
+		c7(c, s, r, a, o) && s9(c, t, n, r, i, a, o);
+		let u = r8(e, l);
+		c7(u, s, r, a, o) && s9(u, t, n, r, i, a, o);
 	}
 }
 // node_modules/three-mesh-bvh/src/core/cast/raycastFirst_indirect.generated.js
-var s9 = [
+var c9 = [
 	"x",
 	"y",
 	"z"
 ];
-function c9(e, t, n, r, i, a) {
-	E8.setBuffer(e._roots[t]);
-	let o = null;
-	return s7(0, E8.float32Array, r, i, a) && (o = l9(0, e, n, r, i, a)), E8.clearBuffer(), o;
-}
 function l9(e, t, n, r, i, a) {
-	let { float32Array: o, uint16Array: s, uint32Array: c } = E8, l = e * 2;
-	if (Tb(l, s)) return c7(t, n, r, Eb(e, c), e8(l, s), i, a);
+	ex.setBuffer(e._roots[t]);
+	let o = null;
+	return c7(0, ex.float32Array, r, i, a) && (o = u9(0, e, n, r, i, a)), ex.clearBuffer(), o;
+}
+function u9(e, t, n, r, i, a) {
+	let { float32Array: o, uint16Array: s, uint32Array: c } = ex, l = e * 2;
+	if (Eb(l, s)) return l7(t, n, r, e8(e, c), t8(l, s), i, a);
 	{
-		let s = r8(e, c), l = s9[s], u = r.direction[l] >= 0, d, f;
-		u ? (d = t8(e), f = n8(e, c)) : (d = n8(e, c), f = t8(e));
-		let p = s7(d, o, r, i, a) ? l9(d, t, n, r, i, a) : null;
+		let s = i8(e, c), l = c9[s], u = r.direction[l] >= 0, d, f;
+		u ? (d = n8(e), f = r8(e, c)) : (d = r8(e, c), f = n8(e));
+		let p = c7(d, o, r, i, a) ? u9(d, t, n, r, i, a) : null;
 		if (p) {
 			let e = p.point[l];
 			if (u ? e <= o[f + s] : e >= o[f + s + 3]) return p;
 		}
-		let m = s7(f, o, r, i, a) ? l9(f, t, n, r, i, a) : null;
+		let m = c7(f, o, r, i, a) ? u9(f, t, n, r, i, a) : null;
 		return p && m ? p.distance <= m.distance ? p : m : p || m || null;
 	}
 }
 // node_modules/three-mesh-bvh/src/core/cast/intersectsGeometry_indirect.generated.js
-var u9 = /* @__PURE__ */ new ca(), d9 = /* @__PURE__ */ new l5(), f9 = /* @__PURE__ */ new l5(), p9 = /* @__PURE__ */ new Y(), m9 = /* @__PURE__ */ new u5(), h9 = /* @__PURE__ */ new u5();
-function g9(e, t, n, r) {
-	E8.setBuffer(e._roots[t]);
-	let i = _9(0, e, n, r);
-	return E8.clearBuffer(), i;
+var d9 = /* @__PURE__ */ new ca(), f9 = /* @__PURE__ */ new u5(), p9 = /* @__PURE__ */ new u5(), m9 = /* @__PURE__ */ new Y(), h9 = /* @__PURE__ */ new d5(), g9 = /* @__PURE__ */ new d5();
+function _9(e, t, n, r) {
+	ex.setBuffer(e._roots[t]);
+	let i = v9(0, e, n, r);
+	return ex.clearBuffer(), i;
 }
-function _9(e, t, n, r, i = null) {
-	let { float32Array: a, uint16Array: o, uint32Array: s } = E8, c = e * 2;
-	if (i === null && (n.boundingBox || n.computeBoundingBox(), m9.set(n.boundingBox.min, n.boundingBox.max, r), i = m9), Tb(c, o)) {
-		let i = t.geometry, l = i.index, u = i.attributes.position, d = n.index, f = n.attributes.position, p = Eb(e, s), m = e8(c, o);
-		if (p9.copy(r).invert(), n.boundsTree) return xb(i8(e), a, h9), h9.matrix.copy(p9), h9.needsUpdate = !0, n.boundsTree.shapecast({
-			intersectsBounds: (e) => h9.intersectsBox(e),
+function v9(e, t, n, r, i = null) {
+	let { float32Array: a, uint16Array: o, uint32Array: s } = ex, c = e * 2;
+	if (i === null && (n.boundingBox || n.computeBoundingBox(), h9.set(n.boundingBox.min, n.boundingBox.max, r), i = h9), Eb(c, o)) {
+		let i = t.geometry, l = i.index, u = i.attributes.position, d = n.index, f = n.attributes.position, p = e8(e, s), m = t8(c, o);
+		if (m9.copy(r).invert(), n.boundsTree) return Sb(a8(e), a, g9), g9.matrix.copy(m9), g9.needsUpdate = !0, n.boundsTree.shapecast({
+			intersectsBounds: (e) => g9.intersectsBox(e),
 			intersectsTriangle: (e) => {
 				e.a.applyMatrix4(r), e.b.applyMatrix4(r), e.c.applyMatrix4(r), e.needsUpdate = !0;
-				for (let n = p, r = m + p; n < r; n++) if (r7(f9, 3 * t.resolveTriangleIndex(n), l, u), f9.needsUpdate = !0, e.intersectsTriangle(f9)) return !0;
+				for (let n = p, r = m + p; n < r; n++) if (i7(p9, 3 * t.resolveTriangleIndex(n), l, u), p9.needsUpdate = !0, e.intersectsTriangle(p9)) return !0;
 				return !1;
 			}
 		});
 		{
-			let e = Sx(n);
+			let e = Cx(n);
 			for (let n = p, r = m + p; n < r; n++) {
-				r7(d9, 3 * t.resolveTriangleIndex(n), l, u), d9.a.applyMatrix4(p9), d9.b.applyMatrix4(p9), d9.c.applyMatrix4(p9), d9.needsUpdate = !0;
-				for (let t = 0, n = e * 3; t < n; t += 3) if (r7(f9, t, d, f), f9.needsUpdate = !0, d9.intersectsTriangle(f9)) return !0;
+				i7(f9, 3 * t.resolveTriangleIndex(n), l, u), f9.a.applyMatrix4(m9), f9.b.applyMatrix4(m9), f9.c.applyMatrix4(m9), f9.needsUpdate = !0;
+				for (let t = 0, n = e * 3; t < n; t += 3) if (i7(p9, t, d, f), p9.needsUpdate = !0, f9.intersectsTriangle(p9)) return !0;
 			}
 		}
 	} else {
-		let o = t8(e), c = n8(e, s);
-		return xb(i8(o), a, u9), !!(i.intersectsBox(u9) && _9(o, t, n, r, i) || (xb(i8(c), a, u9), i.intersectsBox(u9) && _9(c, t, n, r, i)));
+		let o = n8(e), c = r8(e, s);
+		return Sb(a8(o), a, d9), !!(i.intersectsBox(d9) && v9(o, t, n, r, i) || (Sb(a8(c), a, d9), i.intersectsBox(d9) && v9(c, t, n, r, i)));
 	}
 }
 // node_modules/three-mesh-bvh/src/core/cast/closestPointToGeometry_indirect.generated.js
-var v9 = /* @__PURE__ */ new Y(), y9 = /* @__PURE__ */ new u5(), b9 = /* @__PURE__ */ new u5(), x9 = /* @__PURE__ */ new J(), S9 = /* @__PURE__ */ new J(), C9 = /* @__PURE__ */ new J(), w9 = /* @__PURE__ */ new J();
-function T9(e, t, n, r = {}, i = {}, a = 0, o = 1e400) {
-	t.boundingBox || t.computeBoundingBox(), y9.set(t.boundingBox.min, t.boundingBox.max, n), y9.needsUpdate = !0;
-	let s = e.geometry, c = s.attributes.position, l = s.index, u = t.attributes.position, d = t.index, f = d5.getPrimitive(), p = d5.getPrimitive(), m = x9, h = S9, g = null, _ = null;
-	i && (g = C9, _ = w9);
+var y9 = /* @__PURE__ */ new Y(), b9 = /* @__PURE__ */ new d5(), x9 = /* @__PURE__ */ new d5(), S9 = /* @__PURE__ */ new J(), C9 = /* @__PURE__ */ new J(), w9 = /* @__PURE__ */ new J(), T9 = /* @__PURE__ */ new J();
+function E9(e, t, n, r = {}, i = {}, a = 0, o = 1e400) {
+	t.boundingBox || t.computeBoundingBox(), b9.set(t.boundingBox.min, t.boundingBox.max, n), b9.needsUpdate = !0;
+	let s = e.geometry, c = s.attributes.position, l = s.index, u = t.attributes.position, d = t.index, f = f5.getPrimitive(), p = f5.getPrimitive(), m = S9, h = C9, g = null, _ = null;
+	i && (g = w9, _ = T9);
 	let v = 1e400, y = null, b = null;
-	return v9.copy(n).invert(), b9.matrix.copy(v9), e.shapecast({
-		boundsTraverseOrder: (e) => y9.distanceToBox(e),
-		intersectsBounds: (e, t, n) => n < v && n < o && (t && (b9.min.copy(e.min), b9.max.copy(e.max), b9.needsUpdate = !0), !0),
+	return y9.copy(n).invert(), x9.matrix.copy(y9), e.shapecast({
+		boundsTraverseOrder: (e) => b9.distanceToBox(e),
+		intersectsBounds: (e, t, n) => n < v && n < o && (t && (x9.min.copy(e.min), x9.max.copy(e.max), x9.needsUpdate = !0), !0),
 		intersectsRange: (r, i) => {
 			if (t.boundsTree) {
 				let s = t.boundsTree;
 				return s.shapecast({
-					boundsTraverseOrder: (e) => b9.distanceToBox(e),
+					boundsTraverseOrder: (e) => x9.distanceToBox(e),
 					intersectsBounds: (e, t, n) => n < v && n < o,
 					intersectsRange: (t, o) => {
 						for (let x = t, S = t + o; x < S; x++) {
 							let t = s.resolveTriangleIndex(x);
-							r7(p, 3 * t, d, u), p.a.applyMatrix4(n), p.b.applyMatrix4(n), p.c.applyMatrix4(n), p.needsUpdate = !0;
+							i7(p, 3 * t, d, u), p.a.applyMatrix4(n), p.b.applyMatrix4(n), p.c.applyMatrix4(n), p.needsUpdate = !0;
 							for (let t = r, n = r + i; t < n; t++) {
 								let n = e.resolveTriangleIndex(t);
-								r7(f, 3 * n, l, c), f.needsUpdate = !0;
+								i7(f, 3 * n, l, c), f.needsUpdate = !0;
 								let r = f.distanceToTriangle(p, m, g);
 								if (r < v && (h.copy(m), _ && _.copy(g), v = r, y = t, b = x), r < a) return !0;
 							}
@@ -16853,30 +16861,30 @@ function T9(e, t, n, r = {}, i = {}, a = 0, o = 1e400) {
 				});
 			}
 			{
-				let o = Sx(t);
+				let o = Cx(t);
 				for (let t = 0, s = o; t < s; t++) {
-					r7(p, 3 * t, d, u), p.a.applyMatrix4(n), p.b.applyMatrix4(n), p.c.applyMatrix4(n), p.needsUpdate = !0;
+					i7(p, 3 * t, d, u), p.a.applyMatrix4(n), p.b.applyMatrix4(n), p.c.applyMatrix4(n), p.needsUpdate = !0;
 					for (let n = r, o = r + i; n < o; n++) {
 						let r = e.resolveTriangleIndex(n);
-						r7(f, 3 * r, l, c), f.needsUpdate = !0;
+						i7(f, 3 * r, l, c), f.needsUpdate = !0;
 						let i = f.distanceToTriangle(p, m, g);
 						if (i < v && (h.copy(m), _ && _.copy(g), v = i, y = n, b = t), i < a) return !0;
 					}
 				}
 			}
 		}
-	}), d5.releasePrimitive(f), d5.releasePrimitive(p), v === 1e400 ? null : (r.point ? r.point.copy(h) : r.point = h.clone(), r.distance = v, r.faceIndex = y, i && (i.point ? i.point.copy(_) : i.point = _.clone(), i.point.applyMatrix4(v9), h.applyMatrix4(v9), i.distance = h.sub(i.point).length(), i.faceIndex = b), r);
+	}), f5.releasePrimitive(f), f5.releasePrimitive(p), v === 1e400 ? null : (r.point ? r.point.copy(h) : r.point = h.clone(), r.distance = v, r.faceIndex = y, i && (i.point ? i.point.copy(_) : i.point = _.clone(), i.point.applyMatrix4(y9), h.applyMatrix4(y9), i.distance = h.sub(i.point).length(), i.faceIndex = b), r);
 }
 // node_modules/three-mesh-bvh/src/utils/GeometryRayIntersectUtilities.js
-function E9(e, t, n) {
+function eS(e, t, n) {
 	return e === null ? null : (e.point.applyMatrix4(t.matrixWorld), e.distance = e.point.distanceTo(n.ray.origin), e.object = t, e);
 }
 // node_modules/three-mesh-bvh/src/core/MeshBVH.js
-var eS = /* @__PURE__ */ new u5(), tS = /* @__PURE__ */ new os(), nS = /* @__PURE__ */ new J(), rS = /* @__PURE__ */ new Y(), iS = /* @__PURE__ */ new J(), aS = [
+var tS = /* @__PURE__ */ new d5(), nS = /* @__PURE__ */ new os(), rS = /* @__PURE__ */ new J(), iS = /* @__PURE__ */ new Y(), aS = /* @__PURE__ */ new J(), oS = [
 	"getX",
 	"getY",
 	"getZ"
-], oS = class e extends e5 {
+], sS = class e extends t5 {
 	static serialize(e, t = {}) {
 		t = {
 			cloneBuffers: !0,
@@ -16902,13 +16910,13 @@ var eS = /* @__PURE__ */ new u5(), tS = /* @__PURE__ */ new os(), nS = /* @__PUR
 				let n = e[t], r = new Uint32Array(n), i = new Uint16Array(n);
 				for (let e = 0, t = n.byteLength / 32; e < t; e++) {
 					let t = 8 * e;
-					Tb(2 * t, i) || (r[t + 6] = r[t + 6] / 8 - e);
+					Eb(2 * t, i) || (r[t + 6] = r[t + 6] / 8 - e);
 				}
 			}
 		}(a));
 		let s = new e(n, {
 			...r,
-			[yb]: !0
+			[bb]: !0
 		});
 		if (s._roots = a, s._indirectBuffer = o || null, r.setIndex) {
 			let e = n.getIndex();
@@ -16932,7 +16940,7 @@ var eS = /* @__PURE__ */ new u5(), tS = /* @__PURE__ */ new os(), nS = /* @__PUR
 		let r = this.geometry, i = this._indirectBuffer, a = r.attributes.position, o = r.index ? r.index.array : null, s = (i ? i[e] : e) * 3, c = s + 0, l = s + 1, u = s + 2;
 		o && (c = o[c], l = o[l], u = o[u]);
 		for (let e = 0; e < 3; e++) {
-			let r = a[aS[e]](c), i = a[aS[e]](l), o = a[aS[e]](u), s = r;
+			let r = a[oS[e]](c), i = a[oS[e]](l), o = a[oS[e]](u), s = r;
 			i < s && (s = i), o < s && (s = o);
 			let d = r;
 			i > d && (d = i), o > d && (d = o), t[n + e] = s, t[n + e + 3] = d;
@@ -16960,7 +16968,7 @@ var eS = /* @__PURE__ */ new u5(), tS = /* @__PURE__ */ new os(), nS = /* @__PUR
 				let u = r;
 				i > u && (u = i), o > u && (u = o);
 				let f = (u - l) / 2, g = e * 2;
-				n[t + g + 0] = l + f, n[t + g + 1] = f + (Math.abs(l) + f) * vb;
+				n[t + g + 0] = l + f, n[t + g + 1] = f + (Math.abs(l) + f) * yb;
 			}
 		}
 		return n;
@@ -16968,30 +16976,30 @@ var eS = /* @__PURE__ */ new u5(), tS = /* @__PURE__ */ new os(), nS = /* @__PUR
 	raycastObject3D(e, t, n = []) {
 		let { material: r } = e;
 		if (r === void 0) return;
-		rS.copy(e.matrixWorld).invert(), tS.copy(t.ray).applyMatrix4(rS), iS.setFromMatrixScale(e.matrixWorld), nS.copy(tS.direction).multiply(iS);
-		let i = nS.length(), a = t.near / i, o = t.far / i;
+		iS.copy(e.matrixWorld).invert(), nS.copy(t.ray).applyMatrix4(iS), aS.setFromMatrixScale(e.matrixWorld), rS.copy(nS.direction).multiply(aS);
+		let i = rS.length(), a = t.near / i, o = t.far / i;
 		if (t.firstHitOnly === !0) {
-			let i = this.raycastFirst(tS, r, a, o);
-			(i = E9(i, e, t)) && n.push(i);
+			let i = this.raycastFirst(nS, r, a, o);
+			(i = eS(i, e, t)) && n.push(i);
 		} else {
-			let i = this.raycast(tS, r, a, o);
+			let i = this.raycast(nS, r, a, o);
 			for (let r = 0, a = i.length; r < a; r++) {
-				let a = E9(i[r], e, t);
+				let a = eS(i[r], e, t);
 				a && n.push(a);
 			}
 		}
 		return n;
 	}
 	refit(e = null) {
-		return (this.indirect ? i9 : o7)(this, e);
+		return (this.indirect ? a9 : s7)(this, e);
 	}
 	raycast(e, t = 0, n = 0, r = 1e400) {
-		let i = this._roots, a = [], o = this.indirect ? a9 : u7;
+		let i = this._roots, a = [], o = this.indirect ? o9 : d7;
 		for (let s = 0, c = i.length; s < c; s++) o(this, s, t, e, a, n, r);
 		return a;
 	}
 	raycastFirst(e, t = 0, n = 0, r = 1e400) {
-		let i = this._roots, a = null, o = this.indirect ? c9 : p7;
+		let i = this._roots, a = null, o = this.indirect ? l9 : m7;
 		for (let s = 0, c = i.length; s < c; s++) {
 			let i = o(this, s, t, e, n, r);
 			i != null && (a == null || i.distance < a.distance) && (a = i);
@@ -16999,30 +17007,30 @@ var eS = /* @__PURE__ */ new u5(), tS = /* @__PURE__ */ new os(), nS = /* @__PUR
 		return a;
 	}
 	intersectsGeometry(e, t) {
-		let n = !1, r = this._roots, i = this.indirect ? g9 : x7;
+		let n = !1, r = this._roots, i = this.indirect ? _9 : S7;
 		for (let a = 0, o = r.length; a < o && !(n = i(this, a, e, t)); a++);
 		return n;
 	}
 	shapecast(e) {
-		let t = d5.getPrimitive(), n = super.shapecast({
+		let t = f5.getPrimitive(), n = super.shapecast({
 			...e,
 			intersectsPrimitive: e.intersectsTriangle,
 			scratchPrimitive: t,
-			iterate: this.indirect ? l7 : a7
+			iterate: this.indirect ? u7 : o7
 		});
-		return d5.releasePrimitive(t), n;
+		return f5.releasePrimitive(t), n;
 	}
 	bvhcast(t, n, r) {
-		let { intersectsRanges: i, intersectsTriangles: a } = r, o = d5.getPrimitive(), s = this.geometry.index, c = this.geometry.attributes.position, l = d5.getPrimitive(), u = t.geometry.index, d = t.geometry.attributes.position;
+		let { intersectsRanges: i, intersectsTriangles: a } = r, o = f5.getPrimitive(), s = this.geometry.index, c = this.geometry.attributes.position, l = f5.getPrimitive(), u = t.geometry.index, d = t.geometry.attributes.position;
 		if (a) {
 			if (!(t instanceof e)) throw Error("MeshBVH: \"intersectsTriangles\" callback can only be used with another MeshBVH.");
 			let r = (e, r, i, f, p, m, h, g) => {
 				for (let _ = i, v = i + f; _ < v; _++) {
 					let i = t.resolveTriangleIndex(_);
-					r7(l, i * 3, u, d), l.a.applyMatrix4(n), l.b.applyMatrix4(n), l.c.applyMatrix4(n), l.needsUpdate = !0;
+					i7(l, i * 3, u, d), l.a.applyMatrix4(n), l.b.applyMatrix4(n), l.c.applyMatrix4(n), l.needsUpdate = !0;
 					for (let t = e, n = e + r; t < n; t++) {
 						let e = this.resolveTriangleIndex(t);
-						if (r7(o, e * 3, s, c), o.needsUpdate = !0, a(o, l, e, i, p, m, h, g)) return !0;
+						if (i7(o, e * 3, s, c), o.needsUpdate = !0, a(o, l, e, i, p, m, h, g)) return !0;
 					}
 				}
 				return !1;
@@ -17037,9 +17045,9 @@ var eS = /* @__PURE__ */ new u5(), tS = /* @__PURE__ */ new os(), nS = /* @__PUR
 		return super.bvhcast(t, n, { intersectsRanges: i });
 	}
 	intersectsBox(e, t) {
-		return eS.set(e.min, e.max, t), eS.needsUpdate = !0, this.shapecast({
-			intersectsBounds: (e) => eS.intersectsBox(e),
-			intersectsTriangle: (e) => eS.intersectsTriangle(e)
+		return tS.set(e.min, e.max, t), tS.needsUpdate = !0, this.shapecast({
+			intersectsBounds: (e) => tS.intersectsBox(e),
+			intersectsTriangle: (e) => tS.intersectsTriangle(e)
 		});
 	}
 	intersectsSphere(e) {
@@ -17049,57 +17057,57 @@ var eS = /* @__PURE__ */ new u5(), tS = /* @__PURE__ */ new os(), nS = /* @__PUR
 		});
 	}
 	closestPointToGeometry(e, t, n = {}, r = {}, i = 0, a = 1e400) {
-		return (this.indirect ? T9 : r9)(this, e, t, n, r, i, a);
+		return (this.indirect ? E9 : i9)(this, e, t, n, r, i, a);
 	}
 	closestPointToPoint(e, t = {}, n = 0, r = 1e400) {
-		return m5(this, e, t, n, r);
+		return h5(this, e, t, n, r);
 	}
-}, sS = 1e-6, cS = sS * .5, lS = 10 ** -Math.log10(sS), uS = cS * lS;
-function dS(e) {
-	return ~~(e * lS + uS);
-}
+}, cS = 1e-6, lS = cS * .5, uS = 10 ** -Math.log10(cS), dS = lS * uS;
 function fS(e) {
-	return `${dS(e.x)},${dS(e.y)}`;
+	return ~~(e * uS + dS);
 }
 function pS(e) {
-	return `${dS(e.x)},${dS(e.y)},${dS(e.z)}`;
+	return `${fS(e.x)},${fS(e.y)}`;
 }
 function mS(e) {
-	return `${dS(e.x)},${dS(e.y)},${dS(e.z)},${dS(e.w)}`;
+	return `${fS(e.x)},${fS(e.y)},${fS(e.z)}`;
 }
-function hS(e, t, n) {
+function hS(e) {
+	return `${fS(e.x)},${fS(e.y)},${fS(e.z)},${fS(e.w)}`;
+}
+function gS(e, t, n) {
 	n.direction.subVectors(t, e).normalize();
 	let r = e.dot(n.direction);
 	return n.origin.copy(e).addScaledVector(n.direction, -r), n;
 }
 // node_modules/three-bvh-csg/src/core/utils/geometryUtils.js
-function gS() {
+function _S() {
 	return typeof SharedArrayBuffer < "u";
 }
-function _S(e) {
+function vS(e) {
 	if (e.buffer instanceof SharedArrayBuffer) return e;
 	let t = e.constructor, n = e.buffer, r = new SharedArrayBuffer(n.byteLength), i = new Uint8Array(n);
 	return new Uint8Array(r).set(i, 0), new t(r);
 }
-function vS(e) {
+function yS(e) {
 	return (e.index ? e.index.count : e.attributes.position.count) / 3;
 }
 // node_modules/three-bvh-csg/src/core/utils/halfEdgeUtils.js
-var yS = 1e-8, bS = new J();
-function xS(e) {
+var bS = 1e-8, xS = new J();
+function SS(e) {
 	return ~~(e / 3);
 }
-function SS(e) {
+function CS(e) {
 	return e % 3;
 }
-function CS(e, t) {
+function wS(e, t) {
 	return e.start - t.start;
 }
-function wS(e, t) {
-	return bS.subVectors(t, e.origin).dot(e.direction);
+function TS(e, t) {
+	return xS.subVectors(t, e.origin).dot(e.direction);
 }
-function TS(e, t, n, r = yS) {
-	e.sort(CS), t.sort(CS);
+function ES(e, t, n, r = bS) {
+	e.sort(wS), t.sort(wS);
 	for (let r = 0; r < e.length; r++) {
 		let i = e[r];
 		for (let s = 0; s < t.length; s++) {
@@ -17142,7 +17150,7 @@ function TS(e, t, n, r = yS) {
 	}
 }
 // node_modules/three-bvh-csg/src/core/utils/RaySet.js
-var ES = 1e-5, eC = 1e-4, tC = class {
+var eC = 1e-5, tC = 1e-4, nC = class {
 	constructor() {
 		this._rays = [];
 	}
@@ -17161,28 +17169,28 @@ var ES = 1e-5, eC = 1e-4, tC = class {
 		}
 		return i;
 		function a(e, t) {
-			let n = e.origin.distanceTo(t.origin) > ES;
-			return e.direction.angleTo(t.direction) > eC || n;
+			let n = e.origin.distanceTo(t.origin) > eC;
+			return e.direction.angleTo(t.direction) > tC || n;
 		}
 		function o(e, t) {
 			let n = e.origin.distanceTo(t.origin), r = e.direction.angleTo(t.direction);
-			return n / ES + r / eC;
+			return n / eC + r / tC;
 		}
 	}
-}, nC = new J(), rC = new J(), iC = new os();
-function aC(e, t, n) {
-	let r = e.attributes, i = e.index, a = r.position, o = /* @__PURE__ */ new Map(), s = /* @__PURE__ */ new Map(), c = Array.from(t), l = new tC();
+}, rC = new J(), iC = new J(), aC = new os();
+function oC(e, t, n) {
+	let r = e.attributes, i = e.index, a = r.position, o = /* @__PURE__ */ new Map(), s = /* @__PURE__ */ new Map(), c = Array.from(t), l = new nC();
 	for (let e = 0, t = c.length; e < t; e++) {
-		let t = c[e], n = xS(t), r = SS(t), o = 3 * n + r, u = 3 * n + (r + 1) % 3;
-		i && (o = i.getX(o), u = i.getX(u)), nC.fromBufferAttribute(a, o), rC.fromBufferAttribute(a, u), hS(nC, rC, iC);
-		let d, f = l.findClosestRay(iC);
-		f === null && (f = iC.clone(), l.addRay(f)), s.has(f) || s.set(f, {
+		let t = c[e], n = SS(t), r = CS(t), o = 3 * n + r, u = 3 * n + (r + 1) % 3;
+		i && (o = i.getX(o), u = i.getX(u)), rC.fromBufferAttribute(a, o), iC.fromBufferAttribute(a, u), gS(rC, iC, aC);
+		let d, f = l.findClosestRay(aC);
+		f === null && (f = aC.clone(), l.addRay(f)), s.has(f) || s.set(f, {
 			forward: [],
 			reverse: [],
 			ray: f
 		}), d = s.get(f);
-		let p = wS(f, nC), m = wS(f, rC);
-		p > m && ([p, m] = [m, p]), iC.direction.dot(f.direction) < 0 ? d.reverse.push({
+		let p = TS(f, rC), m = TS(f, iC);
+		p > m && ([p, m] = [m, p]), aC.direction.dot(f.direction) < 0 ? d.reverse.push({
 			start: p,
 			end: m,
 			index: t
@@ -17193,18 +17201,18 @@ function aC(e, t, n) {
 		});
 	}
 	return s.forEach(({ forward: e, reverse: t }, r) => {
-		TS(e, t, o, n), e.length === 0 && t.length === 0 && s.delete(r);
+		ES(e, t, o, n), e.length === 0 && t.length === 0 && s.delete(r);
 	}), {
 		disjointConnectivityMap: o,
 		fragmentMap: s
 	};
 }
 // node_modules/three-bvh-csg/src/core/HalfEdgeMap.js
-var oC = new q(), sC = new J(), cC = new sr(), lC = [
+var sC = new q(), cC = new J(), lC = new sr(), uC = [
 	"",
 	"",
 	""
-], uC = class {
+], dC = class {
 	constructor() {
 		this.data = null, this.disjointConnections = null, this.unmatchedDisjointEdges = null, this.unmatchedEdges = -1, this.matchedEdges = -1, this.useDrawRange = !0, this.useAllAttributes = !1, this.matchDisjointEdges = !1, this.degenerateEpsilon = 1e-8;
 	}
@@ -17234,22 +17242,22 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 				let r = s[c[n]], i;
 				switch (r.itemSize) {
 					case 1:
-						i = dS(r.getX(e));
+						i = fS(r.getX(e));
 						break;
 					case 2:
-						i = fS(oC.fromBufferAttribute(r, e));
-						break;
-					case 3:
 						i = pS(sC.fromBufferAttribute(r, e));
 						break;
-					case 4: i = mS(cC.fromBufferAttribute(r, e));
+					case 3:
+						i = mS(cC.fromBufferAttribute(r, e));
+						break;
+					case 4: i = hS(lC.fromBufferAttribute(r, e));
 				}
 				t !== "" && (t += "|"), t += i;
 			}
 			return t;
 		} : function(e) {
-			return sC.fromBufferAttribute(u, e), pS(sC);
-		}, o = /* @__PURE__ */ new Map(), { attributes: s } = e, c = t ? Object.keys(s) : null, l = e.index, u = s.position, d = vS(e), f = d, p = 0;
+			return cC.fromBufferAttribute(u, e), mS(cC);
+		}, o = /* @__PURE__ */ new Map(), { attributes: s } = e, c = t ? Object.keys(s) : null, l = e.index, u = s.position, d = yS(e), f = d, p = 0;
 		n && (p = e.drawRange.start, e.drawRange.count !== 1e400 && (d = ~~(e.drawRange.count / 3)));
 		let m = this.data;
 		(!m || m.length < 3 * f) && (m = new Int32Array(3 * f)), m.fill(-1);
@@ -17258,10 +17266,10 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 			let t = e;
 			for (let e = 0; e < 3; e++) {
 				let n = t + e;
-				l && (n = l.getX(n)), lC[e] = a(n);
+				l && (n = l.getX(n)), uC[e] = a(n);
 			}
 			for (let e = 0; e < 3; e++) {
-				let n = (e + 1) % 3, r = lC[e], i = lC[n], a = `${i}_${r}`;
+				let n = (e + 1) % 3, r = uC[e], i = uC[n], a = `${i}_${r}`;
 				if (o.has(a)) {
 					let n = t + e, r = o.get(a);
 					m[n] = r, m[r] = n, o.delete(a), h += 2, g.delete(r);
@@ -17272,14 +17280,14 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 			}
 		}
 		if (r) {
-			let { fragmentMap: t, disjointConnectivityMap: n } = aC(e, g, i);
+			let { fragmentMap: t, disjointConnectivityMap: n } = oC(e, g, i);
 			g.clear(), t.forEach(({ forward: e, reverse: t }) => {
 				e.forEach(({ index: e }) => g.add(e)), t.forEach(({ index: e }) => g.add(e));
 			}), this.unmatchedDisjointEdges = t, this.disjointConnections = n, h = d * 3 - g.size;
 		}
 		this.matchedEdges = h, this.unmatchedEdges = g.size, this.data = m;
 	}
-}, dC = class extends Q {
+}, fC = class extends Q {
 	constructor(...e) {
 		super(...e), this.isBrush = !0, this._previousMatrix = new Y(), this._previousMatrix.elements.fill(0), this._halfEdges = null, this._boundsTree = null, this._groupIndices = null, this._hash = null;
 	}
@@ -17292,19 +17300,19 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 		return !1;
 	}
 	prepareGeometry() {
-		let e = this.geometry, t = e.attributes, n = gS(), r = e.index, i = e.attributes.position, a = r ? `${r.uuid}_${r.count}_${r.version}` : "-1_-1_-1", o = `${i.uuid}_${i.count}_${i.version}`, s = `${e.uuid}_${a}_${o}`;
+		let e = this.geometry, t = e.attributes, n = _S(), r = e.index, i = e.attributes.position, a = r ? `${r.uuid}_${r.count}_${r.version}` : "-1_-1_-1", o = `${i.uuid}_${i.count}_${i.version}`, s = `${e.uuid}_${a}_${o}`;
 		if (this._hash === s) return;
 		if (this._hash = s, n) for (let e in t) {
 			let n = t[e];
 			if (n.isInterleavedBufferAttribute) throw Error("Brush: InterleavedBufferAttributes are not supported.");
-			n.array = _S(n.array);
+			n.array = vS(n.array);
 		}
-		e.boundsTree = new oS(e, {
+		e.boundsTree = new sS(e, {
 			targetLeafSize: 3,
 			indirect: !0,
 			useSharedArrayBuffer: n
-		}), e.halfEdges ||= new uC(), e.halfEdges.updateFrom(e);
-		let c = vS(e);
+		}), e.halfEdges ||= new dC(), e.halfEdges.updateFrom(e);
+		let c = yS(e);
 		e.groupIndices && e.groupIndices.length === c || (e.groupIndices = new Uint16Array(c));
 		let l = e.groupIndices, u = e.groups;
 		for (let e = 0, t = u.length; e < t; e++) {
@@ -17316,9 +17324,9 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 		let { geometry: e } = this;
 		e.halfEdges = null, e.boundsTree = null, e.groupIndices = null;
 	}
-}, fC = Object.getOwnPropertyNames, pC = (e, t) => function() {
-	return t || (0, e[fC(e)[0]])((t = { exports: {} }).exports, t), t.exports;
-}, mC = pC({ "node_modules/binary-search-bounds/search-bounds.js"(e, t) {
+}, pC = Object.getOwnPropertyNames, mC = (e, t) => function() {
+	return t || (0, e[pC(e)[0]])((t = { exports: {} }).exports, t), t.exports;
+}, hC = mC({ "node_modules/binary-search-bounds/search-bounds.js"(e, t) {
 	function n(e, t, n, r, i) {
 		for (var a = i + 1; r <= i;) {
 			var o = r + i >>> 1, s = e[o];
@@ -17375,13 +17383,13 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 			return s(e, t, n, r, i, o);
 		}
 	};
-} }), hC = pC({ "node_modules/two-product/two-product.js"(e, t) {
+} }), gC = mC({ "node_modules/two-product/two-product.js"(e, t) {
 	t.exports = function(e, t, r) {
 		var i = e * t, a = n * e, o = a - (a - e), s = e - o, c = n * t, l = c - (c - t), u = t - l, d = i - o * l - s * l - o * u, f = s * u - d;
 		return r ? (r[0] = f, r[1] = i, r) : [f, i];
 	};
 	var n = +(2 ** 27 + 1);
-} }), gC = pC({ "node_modules/robust-sum/robust-sum.js"(e, t) {
+} }), _C = mC({ "node_modules/robust-sum/robust-sum.js"(e, t) {
 	t.exports = function(e, t) {
 		var n = e.length | 0, r = t.length | 0;
 		if (n === 1 && r === 1) return function(e, t) {
@@ -17395,13 +17403,13 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 		for (; c < r;) m = f, h = y, g = m + h, _ = g - m, (v = h - _) && (a[o++] = v), x = b + g, S = x - b, C = x - S, w = g - S, T = b - C, y = T + w, b = x, (c += 1) < r && (f = t[c]);
 		return y && (a[o++] = y), b && (a[o++] = b), o || (a[o++] = 0), a.length = o, a;
 	};
-} }), _C = pC({ "node_modules/two-sum/two-sum.js"(e, t) {
+} }), vC = mC({ "node_modules/two-sum/two-sum.js"(e, t) {
 	t.exports = function(e, t, n) {
 		var r = e + t, i = r - e, a = r - i, o = t - i, s = e - a;
 		return n ? (n[0] = s + o, n[1] = r, n) : [s + o, r];
 	};
-} }), vC = pC({ "node_modules/robust-scale/robust-scale.js"(e, t) {
-	var n = hC(), r = _C();
+} }), yC = mC({ "node_modules/robust-scale/robust-scale.js"(e, t) {
+	var n = gC(), r = vC();
 	t.exports = function(e, t) {
 		var i = e.length;
 		if (i === 1) {
@@ -17417,7 +17425,7 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 		}
 		return s[1] && (o[l++] = s[1]), l === 0 && (o[l++] = 0), o.length = l, o;
 	};
-} }), yC = pC({ "node_modules/robust-subtract/robust-diff.js"(e, t) {
+} }), bC = mC({ "node_modules/robust-subtract/robust-diff.js"(e, t) {
 	t.exports = function(e, t) {
 		var n = e.length | 0, r = t.length | 0;
 		if (n === 1 && r === 1) return function(e, t) {
@@ -17431,8 +17439,8 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 		for (; c < r;) m = f, h = y, g = m + h, _ = g - m, (v = h - _) && (a[o++] = v), x = b + g, S = x - b, C = x - S, w = g - S, T = b - C, y = T + w, b = x, (c += 1) < r && (f = -t[c]);
 		return y && (a[o++] = y), b && (a[o++] = b), o || (a[o++] = 0), a.length = o, a;
 	};
-} }), bC = pC({ "node_modules/robust-orientation/orientation.js"(e, t) {
-	var n = hC(), r = gC(), i = vC(), a = yC(), o = 5, s = 11102230246251565e-32, c = (3 + 16 * s) * s, l = (7 + 56 * s) * s;
+} }), xC = mC({ "node_modules/robust-orientation/orientation.js"(e, t) {
+	var n = gC(), r = _C(), i = yC(), a = bC(), o = 5, s = 11102230246251565e-32, c = (3 + 16 * s) * s, l = (7 + 56 * s) * s;
 	function u(e, t, n, r) {
 		return function(n, i, a) {
 			var o = r(e(e(t(i[1], a[0]), t(-a[1], i[0])), e(t(n[1], i[0]), t(-i[1], n[0]))), e(t(n[1], a[0]), t(-a[1], n[0])));
@@ -17504,8 +17512,8 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 		t.exports = v.apply(void 0, [_].concat(g));
 		for (var e = 0; e <= o; ++e) t.exports[e] = g[e];
 	})();
-} }), xC = pC({ "node_modules/cdt2d/lib/monotone.js"(e, t) {
-	var n = mC(), r = bC()[3], i = 0, a = 1, o = 2;
+} }), SC = mC({ "node_modules/cdt2d/lib/monotone.js"(e, t) {
+	var n = hC(), r = xC()[3], i = 0, a = 1, o = 2;
 	t.exports = function(e, t) {
 		for (var n = e.length, r = t.length, u = [], f = 0; f < n; ++f) u.push(new c(e[f], null, i, f));
 		for (var f = 0; f < r; ++f) {
@@ -17562,8 +17570,8 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 		var a = n.eq(e, r, f), o = e[a], s = e[a - 1];
 		s.upperIds = o.upperIds, e.splice(a, 1);
 	}
-} }), SC = pC({ "node_modules/cdt2d/lib/triangulation.js"(e, t) {
-	var n = mC();
+} }), CC = mC({ "node_modules/cdt2d/lib/triangulation.js"(e, t) {
+	var n = hC();
 	t.exports = function(e, t) {
 		for (var n = Array(e), i = 0; i < e; ++i) n[i] = [];
 		return new r(n, t);
@@ -17612,8 +17620,8 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 		}
 		return t;
 	};
-} }), CC = pC({ "node_modules/robust-in-sphere/in-sphere.js"(e, t) {
-	var n = hC(), r = gC(), i = yC(), a = vC(), o = 6;
+} }), wC = mC({ "node_modules/robust-in-sphere/in-sphere.js"(e, t) {
+	var n = gC(), r = _C(), i = bC(), a = yC(), o = 6;
 	function s(e) {
 		return (e === 3 ? c : e === 4 ? l : e === 5 ? u : d)(r, i, n, a);
 	}
@@ -17676,9 +17684,9 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 		t.exports = m.apply(void 0, [p].concat(f));
 		for (var e = 0; e <= o; ++e) t.exports[e] = f[e];
 	})();
-} }), wC = pC({ "node_modules/cdt2d/lib/delaunay.js"(e, t) {
-	var n = CC()[4];
-	mC(), t.exports = function(e, t) {
+} }), TC = mC({ "node_modules/cdt2d/lib/delaunay.js"(e, t) {
+	var n = wC()[4];
+	hC(), t.exports = function(e, t) {
 		for (var i = [], a = e.length, o = t.stars, s = 0; s < a; ++s) for (var c = o[s], l = 1; l < c.length; l += 2) {
 			var u = c[l];
 			if (!(u < s) && !t.isConstraint(s, u)) {
@@ -17707,8 +17715,8 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 			t.isConstraint(i, a) || n(e[i], e[a], e[o], e[s]) < 0 && r.push(i, a);
 		}
 	}
-} }), TC = pC({ "node_modules/cdt2d/lib/filter.js"(e, t) {
-	var n = mC();
+} }), EC = mC({ "node_modules/cdt2d/lib/filter.js"(e, t) {
+	var n = hC();
 	t.exports = function(e, t, n) {
 		var r = o(e, n);
 		if (t === 0) return n ? r.cells.concat(r.boundary) : r.cells;
@@ -17769,8 +17777,8 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 		}
 		return _;
 	}
-} }), EC = pC({ "node_modules/cdt2d/cdt2d.js"(e, t) {
-	var n = xC(), r = SC(), i = wC(), a = TC();
+} }), ew = mC({ "node_modules/cdt2d/cdt2d.js"(e, t) {
+	var n = SC(), r = CC(), i = TC(), a = EC();
 	t.exports = function(e, t, o) {
 		Array.isArray(t) ? (o ||= {}, t ||= []) : (o = t || {}, t = []);
 		var s = !!l(o, "delaunay", !0), u = !!l(o, "interior", !0), d = !!l(o, "exterior", !0), f = !!l(o, "infinity", !1);
@@ -17797,7 +17805,7 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 	function l(e, t, n) {
 		return t in e ? e[t] : n;
 	}
-} })(), ew = class {
+} })(), tw = class {
 	constructor(e) {
 		this.createFn = e, this._pool = [], this._index = 0;
 	}
@@ -17810,12 +17818,12 @@ var oC = new q(), sC = new J(), cC = new sr(), lC = [
 	reset() {
 		this._pool.length = 0, this._index = 0;
 	}
-}, tw = 1e-16, nw = 1e-16, rw = new J(), iw = new J(), aw = new ew(() => ({
+}, nw = 1e-16, rw = 1e-16, iw = new J(), aw = new J(), ow = new tw(() => ({
 	param: 0,
 	index: 0
-})), ow = new ew(() => new J());
-function sw(e, t, n, r) {
-	aw.clear(), t.length = 0, n.length = 0;
+})), sw = new tw(() => new J());
+function cw(e, t, n, r) {
+	ow.clear(), t.length = 0, n.length = 0;
 	for (let t = 0, n = e.length; t < n; t++) {
 		let n = e[t];
 		c(n.start), c(n.end);
@@ -17824,7 +17832,7 @@ function sw(e, t, n, r) {
 		let i = e[t];
 		for (let a = t + 1; a < n; a++) {
 			let t = e[a];
-			i.distanceSqToLine3(t, rw, iw) < tw * r && c(iw);
+			i.distanceSqToLine3(t, iw, aw) < nw * r && c(aw);
 		}
 	}
 	let i = [];
@@ -17833,8 +17841,8 @@ function sw(e, t, n, r) {
 		let o = e[a];
 		for (let e = 0, n = t.length; e < n; e++) {
 			let n = t[e], a = o.closestPointToPointParameter(n, !0);
-			if (o.at(a, rw), n.distanceToSquared(rw) < tw * r) {
-				let t = aw.getInstance();
+			if (o.at(a, iw), n.distanceToSquared(iw) < nw * r) {
+				let t = ow.getInstance();
 				t.param = a, t.index = e, i.push(t);
 			}
 		}
@@ -17856,14 +17864,14 @@ function sw(e, t, n, r) {
 	function c(e) {
 		for (let n = 0; n < t.length; n++) {
 			let i = t[n];
-			if (e === i || e.distanceToSquared(i) < nw * r) return n;
+			if (e === i || e.distanceToSquared(i) < rw * r) return n;
 		}
-		return t.push(ow.getInstance().copy(e)), t.length - 1;
+		return t.push(sw.getInstance().copy(e)), t.length - 1;
 	}
 }
-var cw = class {
+var lw = class {
 	constructor() {
-		this.trianglePool = new ew(() => new l5()), this.linePool = new ew(() => new yh()), this.triangles = [], this.triangleIndices = [], this.constrainedEdges = [], this.triangleConnectivity = [], this.normal = new J(), this.projOrigin = new J(), this.projU = new J(), this.projV = new J(), this.baseTri = new l5(), this.baseIndices = [
+		this.trianglePool = new tw(() => new u5()), this.linePool = new tw(() => new yh()), this.triangles = [], this.triangleIndices = [], this.constrainedEdges = [], this.triangleConnectivity = [], this.normal = new J(), this.projOrigin = new J(), this.projU = new J(), this.projV = new J(), this.baseTri = new u5(), this.baseIndices = [
 			,
 			,
 			,
@@ -17886,7 +17894,7 @@ var cw = class {
 	}
 	_to2D(e, t) {
 		let { projOrigin: n, projU: r, projV: i } = this;
-		return rw.subVectors(e, n), t.set(rw.dot(r), rw.dot(i), 0);
+		return iw.subVectors(e, n), t.set(iw.dot(r), iw.dot(i), 0);
 	}
 	_from2D(e, t, n) {
 		let { projOrigin: r, projU: i, projV: a } = this;
@@ -17902,17 +17910,17 @@ var cw = class {
 		}
 		let l = 0;
 		for (let e = 0; e < 3; e++) {
-			let t = this._to2D(a.points[e], rw);
+			let t = this._to2D(a.points[e], iw);
 			l = Math.max(l, Math.abs(t.x), Math.abs(t.y));
 		}
 		let u = [], d = [];
-		sw(c, u, d, l);
+		cw(c, u, d, l);
 		let f = [];
 		for (let e = 0, t = u.length; e < t; e++) {
 			let t = u[e];
 			f.push([t.x, t.y]);
 		}
-		let p = EC(f, d, { exterior: !1 }), m = /* @__PURE__ */ new Map();
+		let p = ew(f, d, { exterior: !1 }), m = /* @__PURE__ */ new Map();
 		for (let e = 0, t = d.length; e < t; e++) {
 			let t = d[e];
 			m.set(`${t[0]}_${t[1]}`, -1), m.set(`${t[1]}_${t[0]}`, -1);
@@ -17942,16 +17950,16 @@ var cw = class {
 	reset() {
 		this.trianglePool.clear(), this.linePool.clear(), this.triangles.length = 0, this.triangleIndices.length = 0, this.triangleConnectivity.length = 0, this.constrainedEdges.length = 0;
 	}
-}, lw = 1e-14, uw = new J(), dw = new J(), fw = new J();
-function pw(e, t = lw) {
-	uw.subVectors(e.b, e.a), dw.subVectors(e.c, e.a), fw.subVectors(e.b, e.c);
-	let n = uw.angleTo(dw), r = uw.angleTo(fw), i = Math.PI - n - r;
+}, uw = 1e-14, dw = new J(), fw = new J(), pw = new J();
+function mw(e, t = uw) {
+	dw.subVectors(e.b, e.a), fw.subVectors(e.c, e.a), pw.subVectors(e.b, e.c);
+	let n = dw.angleTo(fw), r = dw.angleTo(pw), i = Math.PI - n - r;
 	return Math.abs(n) < t || Math.abs(r) < t || Math.abs(i) < t || e.a.distanceToSquared(e.b) < t || e.a.distanceToSquared(e.c) < t || e.b.distanceToSquared(e.c) < t;
 }
 // node_modules/three-bvh-csg/src/core/LegacyTriangleSplitter.js
-var mw = 1e-10, hw = 1e-10, gw = new yh(), _w = new yh(), vw = new J(), yw = new J(), bw = new J(), xw = new Eo(), Sw = new l5(), Cw = class {
+var hw = 1e-10, gw = 1e-10, _w = new yh(), vw = new yh(), yw = new J(), bw = new J(), xw = new J(), Sw = new Eo(), Cw = new u5(), ww = class {
 	constructor() {
-		this.trianglePool = new ew(() => new sa()), this.triangles = [], this.normal = new J();
+		this.trianglePool = new tw(() => new sa()), this.triangles = [], this.normal = new J();
 	}
 	initialize(e) {
 		this.reset();
@@ -17959,7 +17967,7 @@ var mw = 1e-10, hw = 1e-10, gw = new yh(), _w = new yh(), vw = new J(), yw = new
 		if (Array.isArray(e)) for (let i = 0, a = e.length; i < a; i++) {
 			let a = e[i];
 			if (i === 0) a.getNormal(r);
-			else if (Math.abs(1 - a.getNormal(vw).dot(r)) > mw) throw Error("Triangle Splitter: Cannot initialize with triangles that have different normals.");
+			else if (Math.abs(1 - a.getNormal(yw).dot(r)) > hw) throw Error("Triangle Splitter: Cannot initialize with triangles that have different normals.");
 			let o = n.getInstance();
 			o.copy(a), t.push(o);
 		}
@@ -17983,16 +17991,16 @@ var mw = 1e-10, hw = 1e-10, gw = new yh(), _w = new yh(), vw = new J(), yw = new
 			];
 			for (let n = 0; n < 3; n++) {
 				let r = (n + 1) % 3, i = t[n], a = t[r];
-				e.getNormal(yw).normalize(), vw.subVectors(a, i).normalize(), bw.crossVectors(yw, vw), xw.setFromNormalAndCoplanarPoint(bw, i), this.splitByPlane(xw, e);
+				e.getNormal(bw).normalize(), yw.subVectors(a, i).normalize(), xw.crossVectors(bw, yw), Sw.setFromNormalAndCoplanarPoint(xw, i), this.splitByPlane(Sw, e);
 			}
-		} else e.getPlane(xw), this.splitByPlane(xw, e);
+		} else e.getPlane(Sw), this.splitByPlane(Sw, e);
 	}
 	splitByPlane(e, t) {
 		let { triangles: n, trianglePool: r } = this;
-		Sw.copy(t), Sw.needsUpdate = !0;
+		Cw.copy(t), Cw.needsUpdate = !0;
 		for (let t = 0, i = n.length; t < i; t++) {
 			let a = n[t];
-			if (!Sw.intersectsTriangle(a, gw, !0)) continue;
+			if (!Cw.intersectsTriangle(a, _w, !0)) continue;
 			let { a: o, b: s, c } = a, l = 0, u = -1, d = !1, f = [], p = [], m = [
 				o,
 				s,
@@ -18000,17 +18008,17 @@ var mw = 1e-10, hw = 1e-10, gw = new yh(), _w = new yh(), vw = new J(), yw = new
 			];
 			for (let t = 0; t < 3; t++) {
 				let n = (t + 1) % 3;
-				gw.start.copy(m[t]), gw.end.copy(m[n]);
-				let r = e.distanceToPoint(gw.start), i = e.distanceToPoint(gw.end);
-				if (Math.abs(r) < hw && Math.abs(i) < hw) {
+				_w.start.copy(m[t]), _w.end.copy(m[n]);
+				let r = e.distanceToPoint(_w.start), i = e.distanceToPoint(_w.end);
+				if (Math.abs(r) < gw && Math.abs(i) < gw) {
 					d = !0;
 					break;
 				}
-				if (r > 0 ? f.push(t) : p.push(t), Math.abs(r) < hw) continue;
-				let a = !!e.intersectLine(gw, vw);
-				!a && Math.abs(i) < hw && (vw.copy(gw.end), a = !0), a && !(vw.distanceTo(gw.start) < mw) && (vw.distanceTo(gw.end) < mw && (u = t), l === 0 ? _w.start.copy(vw) : _w.end.copy(vw), l++);
+				if (r > 0 ? f.push(t) : p.push(t), Math.abs(r) < gw) continue;
+				let a = !!e.intersectLine(_w, yw);
+				!a && Math.abs(i) < gw && (yw.copy(_w.end), a = !0), a && !(yw.distanceTo(_w.start) < hw) && (yw.distanceTo(_w.end) < hw && (u = t), l === 0 ? vw.start.copy(yw) : vw.end.copy(yw), l++);
 			}
-			if (!d && l === 2 && _w.distance() > hw) {
+			if (!d && l === 2 && vw.distance() > gw) {
 				if (u !== -1) {
 					u = (u + 1) % 3;
 					let e = 0;
@@ -18018,15 +18026,15 @@ var mw = 1e-10, hw = 1e-10, gw = new yh(), _w = new yh(), vw = new J(), yw = new
 					let o = e + 1;
 					o === u && (o = (o + 1) % 3);
 					let s = r.getInstance();
-					s.a.copy(m[o]), s.b.copy(_w.end), s.c.copy(_w.start), pw(s) || n.push(s), a.a.copy(m[e]), a.b.copy(_w.start), a.c.copy(_w.end), pw(a) && (n.splice(t, 1), t--, i--);
+					s.a.copy(m[o]), s.b.copy(vw.end), s.c.copy(vw.start), mw(s) || n.push(s), a.a.copy(m[e]), a.b.copy(vw.start), a.c.copy(vw.end), mw(a) && (n.splice(t, 1), t--, i--);
 				} else {
 					let e = f.length >= 2 ? p[0] : f[0];
 					if (e === 0) {
-						let e = _w.start;
-						_w.start = _w.end, _w.end = e;
+						let e = vw.start;
+						vw.start = vw.end, vw.end = e;
 					}
 					let o = (e + 1) % 3, s = (e + 2) % 3, c = r.getInstance(), l = r.getInstance();
-					m[o].distanceToSquared(_w.start) < m[s].distanceToSquared(_w.end) ? (c.a.copy(m[o]), c.b.copy(_w.start), c.c.copy(_w.end), l.a.copy(m[o]), l.b.copy(m[s]), l.c.copy(_w.start)) : (c.a.copy(m[s]), c.b.copy(_w.start), c.c.copy(_w.end), l.a.copy(m[o]), l.b.copy(m[s]), l.c.copy(_w.end)), a.a.copy(m[e]), a.b.copy(_w.end), a.c.copy(_w.start), pw(c) || n.push(c), pw(l) || n.push(l), pw(a) && (n.splice(t, 1), t--, i--);
+					m[o].distanceToSquared(vw.start) < m[s].distanceToSquared(vw.end) ? (c.a.copy(m[o]), c.b.copy(vw.start), c.c.copy(vw.end), l.a.copy(m[o]), l.b.copy(m[s]), l.c.copy(vw.start)) : (c.a.copy(m[s]), c.b.copy(vw.start), c.c.copy(vw.end), l.a.copy(m[o]), l.b.copy(m[s]), l.c.copy(vw.end)), a.a.copy(m[e]), a.b.copy(vw.end), a.c.copy(vw.start), mw(c) || n.push(c), mw(l) || n.push(l), mw(a) && (n.splice(t, 1), t--, i--);
 				}
 			} else l === 3 && console.warn("TriangleClipper: Coplanar clip not handled");
 		}
@@ -18034,7 +18042,7 @@ var mw = 1e-10, hw = 1e-10, gw = new yh(), _w = new yh(), vw = new J(), yw = new
 	reset() {
 		this.triangles.length = 0, this.trianglePool.clear();
 	}
-}, ww = class {
+}, Tw = class {
 	constructor() {
 		this.coplanarSet = /* @__PURE__ */ new Map(), this.intersectionSet = /* @__PURE__ */ new Map(), this.edgeSet = /* @__PURE__ */ new Map(), this.ids = [];
 	}
@@ -18049,17 +18057,17 @@ var mw = 1e-10, hw = 1e-10, gw = new yh(), _w = new yh(), vw = new J(), yw = new
 	getIntersectionEdges(e) {
 		return this.edgeSet.get(e) || null;
 	}
-}, Tw = 1e-10, Ew = 1e-15, eT = 1e-10, tT = 1e-10, nT = new yh(), rT = new yh(), iT = new J(), aT = new J(), oT = new J(), sT = new Eo(), cT = new J(), lT = new J();
-function uT(e, t) {
-	e.getNormal(cT), t.getNormal(lT);
-	let n = cT.dot(lT);
-	if (Math.abs(1 - Math.abs(n)) >= eT) return !1;
-	let r = cT.dot(e.a), i = cT.dot(t.a);
-	return Math.abs(r - i) < tT;
+}, Ew = 1e-10, eT = 1e-15, tT = 1e-10, nT = 1e-10, rT = new yh(), iT = new yh(), aT = new J(), oT = new J(), sT = new J(), cT = new Eo(), lT = new J(), uT = new J();
+function dT(e, t) {
+	e.getNormal(lT), t.getNormal(uT);
+	let n = lT.dot(uT);
+	if (Math.abs(1 - Math.abs(n)) >= tT) return !1;
+	let r = lT.dot(e.a), i = lT.dot(t.a);
+	return Math.abs(r - i) < nT;
 }
-function dT(e, t, n, r) {
+function fT(e, t, n, r) {
 	let i = 0, a = 1;
-	e.delta(iT);
+	e.delta(aT);
 	let o = [
 		t.a,
 		t.b,
@@ -18067,28 +18075,28 @@ function dT(e, t, n, r) {
 	];
 	for (let t = 0; t < 3; t++) {
 		let r = o[t], s = o[(t + 1) % 3];
-		aT.subVectors(s, r), oT.crossVectors(n, aT), sT.setFromNormalAndCoplanarPoint(oT, r);
-		let c = sT.distanceToPoint(e.start), l = sT.normal.dot(iT);
-		if (Math.abs(l) < Ew) {
+		oT.subVectors(s, r), sT.crossVectors(n, oT), cT.setFromNormalAndCoplanarPoint(sT, r);
+		let c = cT.distanceToPoint(e.start), l = cT.normal.dot(aT);
+		if (Math.abs(l) < eT) {
 			if (c < -1e-10) return null;
 			continue;
 		}
 		let u = -c / l;
-		if (l > 0 ? i = Math.max(i, u) : a = Math.min(a, u), i > a + Tw) return null;
+		if (l > 0 ? i = Math.max(i, u) : a = Math.min(a, u), i > a + Ew) return null;
 	}
-	return a - i < Tw ? null : (e.at(i, r.start), e.at(a, r.end), r);
+	return a - i < Ew ? null : (e.at(i, r.start), e.at(a, r.end), r);
 }
-function fT(e, t, n) {
+function pT(e, t, n) {
 	let r = 0;
-	e.getNormal(cT), t.getNormal(lT);
+	e.getNormal(lT), t.getNormal(uT);
 	let i = [
 		t.a,
 		t.b,
 		t.c
 	];
 	for (let t = 0; t < 3; t++) {
-		rT.start.copy(i[t]), rT.end.copy(i[(t + 1) % 3]);
-		let a = dT(rT, e, cT, nT);
+		iT.start.copy(i[t]), iT.end.copy(i[(t + 1) % 3]);
+		let a = fT(iT, e, lT, rT);
 		a !== null && (r >= n.length && n.push(new yh()), n[r].copy(a), r++);
 	}
 	let a = [
@@ -18097,39 +18105,39 @@ function fT(e, t, n) {
 		e.c
 	];
 	for (let e = 0; e < 3; e++) {
-		rT.start.copy(a[e]), rT.end.copy(a[(e + 1) % 3]);
-		let i = dT(rT, t, lT, nT);
+		iT.start.copy(a[e]), iT.end.copy(a[(e + 1) % 3]);
+		let i = fT(iT, t, uT, rT);
 		i !== null && (r >= n.length && n.push(new yh()), n[r].copy(i), r++);
 	}
 	return r;
 }
-var pT = new os(), mT = new Y(), hT = new yh(), gT = [], _T = new ew(() => new yh()), vT = null;
-function yT(e) {
-	vT = e;
+var mT = new os(), hT = new Y(), gT = new yh(), _T = [], vT = new tw(() => new yh()), yT = null;
+function bT(e) {
+	yT = e;
 }
-function bT(e, t, n = null) {
-	e.getMidpoint(pT.origin), e.getNormal(pT.direction), n && (pT.origin.applyMatrix4(n), pT.direction.transformDirection(n));
-	let r = t.raycastFirst(pT, 2);
-	return r && pT.direction.dot(r.face.normal) > 0 ? -1 : 1;
+function xT(e, t, n = null) {
+	e.getMidpoint(mT.origin), e.getNormal(mT.direction), n && (mT.origin.applyMatrix4(n), mT.direction.transformDirection(n));
+	let r = t.raycastFirst(mT, 2);
+	return r && mT.direction.dot(r.face.normal) > 0 ? -1 : 1;
 }
-function xT(e, t) {
-	let n = new ww(), r = new ww();
-	return _T.clear(), mT.copy(e.matrixWorld).invert().multiply(t.matrixWorld), e.geometry.boundsTree.bvhcast(t.geometry.boundsTree, mT, { intersectsTriangles(e, t, i, a) {
-		if (!pw(e) && !pw(t)) {
-			let o = (uT(e, t) ? fT(e, t, gT) : 0) > 2;
-			if (o || e.intersectsTriangle(t, hT, !0)) {
+function ST(e, t) {
+	let n = new Tw(), r = new Tw();
+	return vT.clear(), hT.copy(e.matrixWorld).invert().multiply(t.matrixWorld), e.geometry.boundsTree.bvhcast(t.geometry.boundsTree, hT, { intersectsTriangles(e, t, i, a) {
+		if (!mw(e) && !mw(t)) {
+			let o = (dT(e, t) ? pT(e, t, _T) : 0) > 2;
+			if (o || e.intersectsTriangle(t, gT, !0)) {
 				let s = i, c = a;
 				if (n.add(s, c, o), r.add(c, s, o), o) {
-					let i = fT(e, t, gT);
+					let i = pT(e, t, _T);
 					for (let e = 0; e < i; e++) {
-						let t = _T.getInstance().copy(gT[e]);
+						let t = vT.getInstance().copy(_T[e]);
 						n.addIntersectionEdge(s, t), r.addIntersectionEdge(c, t);
 					}
 				} else {
-					let e = _T.getInstance().copy(hT), t = _T.getInstance().copy(hT);
+					let e = vT.getInstance().copy(gT), t = vT.getInstance().copy(gT);
 					n.addIntersectionEdge(s, e), r.addIntersectionEdge(c, t);
 				}
-				vT && (vT.addEdge(hT), vT.addIntersectingTriangles(i, e, a, t));
+				yT && (yT.addEdge(gT), yT.addIntersectingTriangles(i, e, a, t));
 			}
 		}
 		return !1;
@@ -18138,7 +18146,7 @@ function xT(e, t) {
 		bIntersections: r
 	};
 }
-function ST(e, t, n = !1) {
+function CT(e, t, n = !1) {
 	switch (e) {
 		case 0:
 			if (t === 1 || t === 2 && !n) return 1;
@@ -18171,7 +18179,7 @@ function ST(e, t, n = !1) {
 	return 2;
 }
 // node_modules/three-bvh-csg/src/core/debug/OperationDebugData.js
-var CT = class {
+var wT = class {
 	constructor(e) {
 		this.triangle = new sa().copy(e), this.intersects = {};
 	}
@@ -18183,13 +18191,13 @@ var CT = class {
 		for (let n in t) e.push(t[n]);
 		return e;
 	}
-}, wT = class {
+}, TT = class {
 	constructor() {
 		this.data = {};
 	}
 	addTriangleIntersection(e, t, n, r) {
 		let { data: i } = this;
-		i[e] || (i[e] = new CT(t)), i[e].addTriangle(n, r);
+		i[e] || (i[e] = new wT(t)), i[e].addTriangle(n, r);
 	}
 	getTrianglesAsArray(e = null) {
 		let { data: t } = this, n = [];
@@ -18221,9 +18229,9 @@ var CT = class {
 	reset() {
 		this.data = {};
 	}
-}, TT = class {
+}, ET = class {
 	constructor() {
-		this.enabled = !1, this.triangleIntersectsA = new wT(), this.triangleIntersectsB = new wT(), this.intersectionEdges = [];
+		this.enabled = !1, this.triangleIntersectsA = new TT(), this.triangleIntersectsB = new TT(), this.intersectionEdges = [];
 	}
 	addIntersectingTriangles(e, t, n, r) {
 		let { triangleIntersectsA: i, triangleIntersectsB: a } = this;
@@ -18236,33 +18244,33 @@ var CT = class {
 		this.triangleIntersectsA.reset(), this.triangleIntersectsB.reset(), this.intersectionEdges = [];
 	}
 	init() {
-		this.enabled && (this.reset(), yT(this));
+		this.enabled && (this.reset(), bT(this));
 	}
 	complete() {
-		this.enabled && yT(null);
+		this.enabled && bT(null);
 	}
-}, ET = new Y(), eE = new Y(), tE = new Y(), nE = new yn(), rE = new sa(), iE = new sa(), aE = new sa(), oE = new sa(), sE = [], cE = [], lE = /* @__PURE__ */ new Set(), uE = new J(), dE = new J(), fE = new ew(() => new sa()), pE = new J(), mE = [];
-function hE(e, t, n, r, i, a = {}) {
-	let { useGroups: o = !0 } = a, { aIntersections: s, bIntersections: c } = xT(e, t), l = [], u;
-	return u = o ? 0 : -1, _E(e, t, s, n, !1, i, u), gE(e, t, s, n, !1, r, i, u), n.findIndex((e) => e !== 6 && e !== 5) !== -1 && (i.forEach((e) => e.clearIndexMap()), u = o ? e.geometry.groups.length || 1 : -1, _E(t, e, c, n, !0, i, u), gE(t, e, c, n, !0, r, i, u)), i.forEach((e) => e.clearIndexMap()), sE.length = 0, {
+}, eE = new Y(), tE = new Y(), nE = new Y(), rE = new yn(), iE = new sa(), aE = new sa(), oE = new sa(), sE = new sa(), cE = [], lE = [], uE = /* @__PURE__ */ new Set(), dE = new J(), fE = new J(), pE = new tw(() => new sa()), mE = new J(), hE = [];
+function gE(e, t, n, r, i, a = {}) {
+	let { useGroups: o = !0 } = a, { aIntersections: s, bIntersections: c } = ST(e, t), l = [], u;
+	return u = o ? 0 : -1, vE(e, t, s, n, !1, i, u), _E(e, t, s, n, !1, r, i, u), n.findIndex((e) => e !== 6 && e !== 5) !== -1 && (i.forEach((e) => e.clearIndexMap()), u = o ? e.geometry.groups.length || 1 : -1, vE(t, e, c, n, !0, i, u), _E(t, e, c, n, !0, r, i, u)), i.forEach((e) => e.clearIndexMap()), cE.length = 0, {
 		groups: l,
 		materials: null
 	};
 }
-function gE(e, t, n, r, i, a, o, s = 0) {
-	ET.copy(t.matrixWorld).invert().multiply(e.matrixWorld), eE.copy(ET).invert(), i ? tE.copy(ET) : tE.identity();
-	let c = tE.determinant() < 0;
-	nE.getNormalMatrix(tE).multiplyScalar(c ? -1 : 1);
+function _E(e, t, n, r, i, a, o, s = 0) {
+	eE.copy(t.matrixWorld).invert().multiply(e.matrixWorld), tE.copy(eE).invert(), i ? nE.copy(eE) : nE.identity();
+	let c = nE.determinant() < 0;
+	rE.getNormalMatrix(nE).multiplyScalar(c ? -1 : 1);
 	let l = e.geometry.groupIndices, u = e.geometry.index, d = e.geometry.attributes.position, f = t.geometry.boundsTree, p = t.geometry.index, m = t.geometry.attributes.position, h = n.ids;
 	for (let t = 0, g = h.length; t < g; t++) {
 		let g = h[t], _ = s === -1 ? 0 : l[g] + s, v = 3 * g, y = v + 0, b = v + 1, x = v + 2;
-		u && (y = u.getX(y), b = u.getX(b), x = u.getX(x)), rE.a.fromBufferAttribute(d, y), rE.b.fromBufferAttribute(d, b), rE.c.fromBufferAttribute(d, x), i && (rE.a.applyMatrix4(ET), rE.b.applyMatrix4(ET), rE.c.applyMatrix4(ET)), a.reset(), a.initialize(rE, y, b, x), mE.length = 0, fE.clear(), rE.getNormal(dE);
+		u && (y = u.getX(y), b = u.getX(b), x = u.getX(x)), iE.a.fromBufferAttribute(d, y), iE.b.fromBufferAttribute(d, b), iE.c.fromBufferAttribute(d, x), i && (iE.a.applyMatrix4(eE), iE.b.applyMatrix4(eE), iE.c.applyMatrix4(eE)), a.reset(), a.initialize(iE, y, b, x), hE.length = 0, pE.clear(), iE.getNormal(fE);
 		let S = n.coplanarSet.get(g);
 		if (S) for (let e of S) {
 			let t = 3 * e, n = t + 0, r = t + 1, a = t + 2;
 			p && (n = p.getX(n), r = p.getX(r), a = p.getX(a));
-			let o = fE.getInstance();
-			o.a.fromBufferAttribute(m, n), o.b.fromBufferAttribute(m, r), o.c.fromBufferAttribute(m, a), i || (o.a.applyMatrix4(eE), o.b.applyMatrix4(eE), o.c.applyMatrix4(eE)), mE.push(o);
+			let o = pE.getInstance();
+			o.a.fromBufferAttribute(m, n), o.b.fromBufferAttribute(m, r), o.c.fromBufferAttribute(m, a), i || (o.a.applyMatrix4(tE), o.b.applyMatrix4(tE), o.c.applyMatrix4(tE)), hE.push(o);
 		}
 		if (a.addConstraintEdge) {
 			let e = n.getIntersectionEdges(g);
@@ -18272,41 +18280,41 @@ function gE(e, t, n, r, i, a, o, s = 0) {
 			let e = n.intersectionSet.get(g);
 			for (let t = 0, n = e.length; t < n; t++) {
 				let n = e[t], r = S && S.has(n), o = 3 * n, s = o + 0, c = o + 1, l = o + 2;
-				p && (s = p.getX(s), c = p.getX(c), l = p.getX(l)), iE.a.fromBufferAttribute(m, s), iE.b.fromBufferAttribute(m, c), iE.c.fromBufferAttribute(m, l), i || (iE.a.applyMatrix4(eE), iE.b.applyMatrix4(eE), iE.c.applyMatrix4(eE)), a.splitByTriangle(iE, r);
+				p && (s = p.getX(s), c = p.getX(c), l = p.getX(l)), aE.a.fromBufferAttribute(m, s), aE.b.fromBufferAttribute(m, c), aE.c.fromBufferAttribute(m, l), i || (aE.a.applyMatrix4(tE), aE.b.applyMatrix4(tE), aE.c.applyMatrix4(tE)), a.splitByTriangle(aE, r);
 			}
 		}
 		let { triangles: C, triangleIndices: w = [], triangleConnectivity: T = [] } = a;
-		for (let t = 0, n = o.length; t < n; t++) o[t].initInterpolatedAttributeData(e.geometry, tE, nE, y, b, x);
-		lE.clear();
+		for (let t = 0, n = o.length; t < n; t++) o[t].initInterpolatedAttributeData(e.geometry, nE, rE, y, b, x);
+		uE.clear();
 		for (let e = 0, t = C.length; e < t; e++) {
-			if (lE.has(e)) continue;
-			let t = C[e], n = i ? null : ET, a = null;
-			t.getMidpoint(uE);
-			for (let e = 0, t = mE.length; e < t; e++) {
-				let t = mE[e];
-				if (t.containsPoint(uE)) {
-					t.getNormal(pE), a = dE.dot(pE) > 0 ? 2 : -2;
+			if (uE.has(e)) continue;
+			let t = C[e], n = i ? null : eE, a = null;
+			t.getMidpoint(dE);
+			for (let e = 0, t = hE.length; e < t; e++) {
+				let t = hE[e];
+				if (t.containsPoint(dE)) {
+					t.getNormal(mE), a = fE.dot(mE) > 0 ? 2 : -2;
 					break;
 				}
 			}
-			a === null && (a = bT(t, f, n)), sE.length = 0, cE.length = 0;
+			a === null && (a = xT(t, f, n)), cE.length = 0, lE.length = 0;
 			for (let e = 0, t = r.length; e < t; e++) {
-				let t = ST(r[e], a, i);
-				t !== 2 && (sE.push(t), cE.push(o[e]));
+				let t = CT(r[e], a, i);
+				t !== 2 && (cE.push(t), lE.push(o[e]));
 			}
-			if (cE.length !== 0) {
+			if (lE.length !== 0) {
 				let t = [e];
 				for (; t.length > 0;) {
 					let e = t.pop();
-					if (lE.has(e)) continue;
-					lE.add(e);
+					if (uE.has(e)) continue;
+					uE.add(e);
 					let n = w[e], r = null, i = null, a = null;
 					n && (r = n[0], i = n[1], a = n[2]);
 					let o = C[e];
-					rE.getBarycoord(o.a, oE.a), rE.getBarycoord(o.b, oE.b), rE.getBarycoord(o.c, oE.c);
-					for (let e = 0, t = cE.length; e < t; e++) {
-						let t = cE[e], n = c !== (sE[e] === 0);
-						t.appendInterpolatedAttributeData(_, oE.a, r, n), n ? (t.appendInterpolatedAttributeData(_, oE.c, a, n), t.appendInterpolatedAttributeData(_, oE.b, i, n)) : (t.appendInterpolatedAttributeData(_, oE.b, i, n), t.appendInterpolatedAttributeData(_, oE.c, a, n));
+					iE.getBarycoord(o.a, sE.a), iE.getBarycoord(o.b, sE.b), iE.getBarycoord(o.c, sE.c);
+					for (let e = 0, t = lE.length; e < t; e++) {
+						let t = lE[e], n = c !== (cE[e] === 0);
+						t.appendInterpolatedAttributeData(_, sE.a, r, n), n ? (t.appendInterpolatedAttributeData(_, sE.c, a, n), t.appendInterpolatedAttributeData(_, sE.b, i, n)) : (t.appendInterpolatedAttributeData(_, sE.b, i, n), t.appendInterpolatedAttributeData(_, sE.c, a, n));
 					}
 				}
 			}
@@ -18314,21 +18322,21 @@ function gE(e, t, n, r, i, a, o, s = 0) {
 	}
 	return h.length;
 }
-function _E(e, t, n, r, i, a, o = 0) {
-	ET.copy(t.matrixWorld).invert().multiply(e.matrixWorld), i ? tE.copy(ET) : tE.identity();
-	let s = tE.determinant() < 0;
-	nE.getNormalMatrix(tE).multiplyScalar(s ? -1 : 1);
-	let c = t.geometry.boundsTree, l = e.geometry.groupIndices, u = e.geometry.index, d = e.geometry.attributes.position, f = [], p = e.geometry.halfEdges, m = new Set(n.ids), h = vS(e.geometry);
+function vE(e, t, n, r, i, a, o = 0) {
+	eE.copy(t.matrixWorld).invert().multiply(e.matrixWorld), i ? nE.copy(eE) : nE.identity();
+	let s = nE.determinant() < 0;
+	rE.getNormalMatrix(nE).multiplyScalar(s ? -1 : 1);
+	let c = t.geometry.boundsTree, l = e.geometry.groupIndices, u = e.geometry.index, d = e.geometry.attributes.position, f = [], p = e.geometry.halfEdges, m = new Set(n.ids), h = yS(e.geometry);
 	for (let t = 0; t < h && m.size !== h; t++) {
 		if (m.has(t)) continue;
 		m.add(t), f.push(t);
 		let n = 3 * t, h = n + 0, g = n + 1, _ = n + 2;
-		u && (h = u.getX(h), g = u.getX(g), _ = u.getX(_)), aE.a.fromBufferAttribute(d, h), aE.b.fromBufferAttribute(d, g), aE.c.fromBufferAttribute(d, _), i && (aE.a.applyMatrix4(ET), aE.b.applyMatrix4(ET), aE.c.applyMatrix4(ET));
-		let v = bT(aE, c, i ? null : ET);
-		sE.length = 0, cE.length = 0;
+		u && (h = u.getX(h), g = u.getX(g), _ = u.getX(_)), oE.a.fromBufferAttribute(d, h), oE.b.fromBufferAttribute(d, g), oE.c.fromBufferAttribute(d, _), i && (oE.a.applyMatrix4(eE), oE.b.applyMatrix4(eE), oE.c.applyMatrix4(eE));
+		let v = xT(oE, c, i ? null : eE);
+		cE.length = 0, lE.length = 0;
 		for (let e = 0, t = r.length; e < t; e++) {
-			let t = ST(r[e], v, i);
-			t !== 2 && (sE.push(t), cE.push(a[e]));
+			let t = CT(r[e], v, i);
+			t !== 2 && (cE.push(t), lE.push(a[e]));
 		}
 		for (; f.length > 0;) {
 			let t = f.pop();
@@ -18336,23 +18344,23 @@ function _E(e, t, n, r, i, a, o = 0) {
 				let n = p.getSiblingTriangleIndex(t, e);
 				n !== -1 && !m.has(n) && (f.push(n), m.add(n));
 			}
-			if (cE.length !== 0) {
+			if (lE.length !== 0) {
 				let n = 3 * t, r = n + 0, i = n + 1, a = n + 2;
 				u && (r = u.getX(r), i = u.getX(i), a = u.getX(a));
 				let c = o === -1 ? 0 : l[t] + o;
-				if (aE.a.fromBufferAttribute(d, r), aE.b.fromBufferAttribute(d, i), aE.c.fromBufferAttribute(d, a), !pw(aE)) for (let t = 0, n = cE.length; t < n; t++) {
-					let n = cE[t], o = sE[t] === 0 !== s;
-					n.appendIndexFromGeometry(e.geometry, tE, nE, c, r, o), o ? (n.appendIndexFromGeometry(e.geometry, tE, nE, c, a, o), n.appendIndexFromGeometry(e.geometry, tE, nE, c, i, o)) : (n.appendIndexFromGeometry(e.geometry, tE, nE, c, i, o), n.appendIndexFromGeometry(e.geometry, tE, nE, c, a, o));
+				if (oE.a.fromBufferAttribute(d, r), oE.b.fromBufferAttribute(d, i), oE.c.fromBufferAttribute(d, a), !mw(oE)) for (let t = 0, n = lE.length; t < n; t++) {
+					let n = lE[t], o = cE[t] === 0 !== s;
+					n.appendIndexFromGeometry(e.geometry, nE, rE, c, r, o), o ? (n.appendIndexFromGeometry(e.geometry, nE, rE, c, a, o), n.appendIndexFromGeometry(e.geometry, nE, rE, c, i, o)) : (n.appendIndexFromGeometry(e.geometry, nE, rE, c, i, o), n.appendIndexFromGeometry(e.geometry, nE, rE, c, a, o));
 				}
 			}
 		}
 	}
 }
 // node_modules/three-bvh-csg/src/core/TypeBackedArray.js
-function vE(e) {
+function yE(e) {
 	return (e = ~~e) + 4 - e % 4;
 }
-var yE = class {
+var bE = class {
 	constructor(e, t = 500) {
 		this.expansionFactor = 1.5, this.type = e, this.length = 0, this.array = null, this.setSize(t);
 	}
@@ -18364,7 +18372,7 @@ var yE = class {
 	}
 	setSize(e) {
 		if (this.array && e === this.array.length) return;
-		let t = this.type, n = new t(new (gS() ? SharedArrayBuffer : ArrayBuffer)(vE(e * t.BYTES_PER_ELEMENT)));
+		let t = this.type, n = new t(new (_S() ? SharedArrayBuffer : ArrayBuffer)(yE(e * t.BYTES_PER_ELEMENT)));
 		this.array && n.set(this.array, 0), this.array = n;
 	}
 	expand() {
@@ -18380,11 +18388,11 @@ var yE = class {
 	clear() {
 		this.length = 0;
 	}
-}, bE = new J(), xE = new J(), SE = new J(), CE = new J(), wE = new sr(), TE = new sr(), EE = new sr(), eD = new sr();
-function tD(e, t, n, r, i, a = !1, o = !1) {
+}, xE = new J(), SE = new J(), CE = new J(), wE = new J(), TE = new sr(), EE = new sr(), eD = new sr(), tD = new sr();
+function nD(e, t, n, r, i, a = !1, o = !1) {
 	return i.set(0, 0, 0, 0).addScaledVector(e, r.x).addScaledVector(t, r.y).addScaledVector(n, r.z), a && i.normalize(), o && i.multiplyScalar(-1), i;
 }
-function nD(e, t, n) {
+function rD(e, t, n) {
 	switch (t) {
 		case 1:
 			n.push(e.x);
@@ -18398,14 +18406,14 @@ function nD(e, t, n) {
 		case 4: n.push(e.x, e.y, e.z, e.w);
 	}
 }
-var rD = class extends yE {
+var iD = class extends bE {
 	get count() {
 		return this.length / this.itemSize;
 	}
 	constructor(...e) {
 		super(...e), this.itemSize = 1, this.normalized = !1;
 	}
-}, iD = class {
+}, aD = class {
 	constructor() {
 		this.attributeData = {}, this.groupIndices = [], this.forwardIndexMap = /* @__PURE__ */ new Map(), this.invertedIndexMap = /* @__PURE__ */ new Map(), this.interpolatedFields = {};
 	}
@@ -18414,7 +18422,7 @@ var rD = class extends yE {
 		let { attributeData: n } = this, r = e.attributes;
 		for (let e = 0, i = t.length; e < i; e++) {
 			let i = t[e], a = r[i], o = a.array.constructor;
-			n[i] || (n[i] = new rD(o)), n[i].setType(o), n[i].itemSize = a.itemSize, n[i].normalized = a.normalized;
+			n[i] || (n[i] = new iD(o)), n[i].setType(o), n[i].itemSize = a.itemSize, n[i].normalized = a.normalized;
 		}
 		for (let e in n) t.includes(e) || delete n[e];
 	}
@@ -18423,7 +18431,7 @@ var rD = class extends yE {
 		for (let e in o) {
 			let o = c[e], l, u, d;
 			if (!o) throw Error(`CSG Operations: Attribute ${e} not available on geometry.`);
-			if (e === "position" ? (l = xE.fromBufferAttribute(o, r).applyMatrix4(t), u = SE.fromBufferAttribute(o, i).applyMatrix4(t), d = CE.fromBufferAttribute(o, a).applyMatrix4(t)) : e === "normal" ? (l = xE.fromBufferAttribute(o, r).applyNormalMatrix(n), u = SE.fromBufferAttribute(o, i).applyNormalMatrix(n), d = CE.fromBufferAttribute(o, a).applyNormalMatrix(n)) : e === "tangent" ? (l = xE.fromBufferAttribute(o, r).transformDirection(t), u = SE.fromBufferAttribute(o, i).transformDirection(t), d = CE.fromBufferAttribute(o, a).transformDirection(t)) : (l = TE.fromBufferAttribute(o, r), u = EE.fromBufferAttribute(o, i), d = eD.fromBufferAttribute(o, a)), !s[e]) s[e] = [
+			if (e === "position" ? (l = SE.fromBufferAttribute(o, r).applyMatrix4(t), u = CE.fromBufferAttribute(o, i).applyMatrix4(t), d = wE.fromBufferAttribute(o, a).applyMatrix4(t)) : e === "normal" ? (l = SE.fromBufferAttribute(o, r).applyNormalMatrix(n), u = CE.fromBufferAttribute(o, i).applyNormalMatrix(n), d = wE.fromBufferAttribute(o, a).applyNormalMatrix(n)) : e === "tangent" ? (l = SE.fromBufferAttribute(o, r).transformDirection(t), u = CE.fromBufferAttribute(o, i).transformDirection(t), d = wE.fromBufferAttribute(o, a).transformDirection(t)) : (l = EE.fromBufferAttribute(o, r), u = eD.fromBufferAttribute(o, i), d = tD.fromBufferAttribute(o, a)), !s[e]) s[e] = [
 				l.clone(),
 				u.clone(),
 				d.clone()
@@ -18436,20 +18444,20 @@ var rD = class extends yE {
 	}
 	appendInterpolatedAttributeData(e, t, n = null, r = !1) {
 		let { groupIndices: i, attributeData: a, interpolatedFields: o, forwardIndexMap: s, invertedIndexMap: c } = this;
-		for (; i.length <= e;) i.push(new rD(Uint32Array));
+		for (; i.length <= e;) i.push(new iD(Uint32Array));
 		let l = r ? c : s, u = i[e];
 		if (n !== null && l.has(n)) u.push(l.get(n));
 		else {
 			l.set(n, a.position.count), u.push(a.position.count);
 			for (let e in o) {
 				let n = a[e], i = e === "normal" || e === "tangent", s = r && i, c = n.itemSize, [l, u, d] = o[e];
-				tD(l, u, d, t, wE, i, s), nD(wE, c, n);
+				nD(l, u, d, t, TE, i, s), rD(TE, c, n);
 			}
 		}
 	}
 	appendIndexFromGeometry(e, t, n, r, i, a = !1) {
 		let { groupIndices: o, attributeData: s, forwardIndexMap: c, invertedIndexMap: l } = this;
-		for (; o.length <= r;) o.push(new rD(Uint32Array));
+		for (; o.length <= r;) o.push(new iD(Uint32Array));
 		let u = a ? l : c, d = o[r];
 		if (i !== null && u.has(i)) d.push(u.get(i));
 		else {
@@ -18459,7 +18467,7 @@ var rD = class extends yE {
 				let o = s[e], c = r[e];
 				if (!c) throw Error(`CSG Operations: Attribute ${e} not available on geometry.`);
 				let l = c.itemSize;
-				e === "position" ? (bE.fromBufferAttribute(c, i).applyMatrix4(t), o.push(bE.x, bE.y, bE.z)) : e === "normal" ? (bE.fromBufferAttribute(c, i).applyNormalMatrix(n), a && bE.multiplyScalar(-1), o.push(bE.x, bE.y, bE.z)) : e === "tangent" ? (bE.fromBufferAttribute(c, i).transformDirection(t), a && bE.multiplyScalar(-1), o.push(bE.x, bE.y, bE.z)) : (wE.fromBufferAttribute(c, i), nD(wE, l, o));
+				e === "position" ? (xE.fromBufferAttribute(c, i).applyMatrix4(t), o.push(xE.x, xE.y, xE.z)) : e === "normal" ? (xE.fromBufferAttribute(c, i).applyNormalMatrix(n), a && xE.multiplyScalar(-1), o.push(xE.x, xE.y, xE.z)) : e === "tangent" ? (xE.fromBufferAttribute(c, i).transformDirection(t), a && xE.multiplyScalar(-1), o.push(xE.x, xE.y, xE.z)) : (TE.fromBufferAttribute(c, i), rD(TE, l, o));
 			}
 		}
 	}
@@ -18491,11 +18499,11 @@ var rD = class extends yE {
 	}
 };
 // node_modules/three-bvh-csg/src/core/operations/GeometryUtils.js
-function aD(e, t) {
+function oD(e, t) {
 	for (let n in e.attributes) t.includes(n) || (e.deleteAttribute(n), e.dispose());
 	return e;
 }
-function oD(e, t) {
+function sD(e, t) {
 	let n = [];
 	for (let r = 0, i = e.length; r < i; r++) {
 		let i = e[r], a = t[i.materialIndex];
@@ -18506,7 +18514,7 @@ function oD(e, t) {
 	}
 	return n;
 }
-function sD(e, t) {
+function cD(e, t) {
 	let n = [], r = /* @__PURE__ */ new Map();
 	for (let i = 0, a = e.length; i < a; i++) {
 		let a = e[i];
@@ -18514,7 +18522,7 @@ function sD(e, t) {
 	}
 	return n;
 }
-function cD(e) {
+function lD(e) {
 	for (let t = 0; t < e.length - 1; t++) {
 		let n = e[t], r = e[t + 1];
 		if (n.materialIndex === r.materialIndex) {
@@ -18523,26 +18531,26 @@ function cD(e) {
 		}
 	}
 }
-function lD(e, t) {
+function uD(e, t) {
 	let n = t;
 	return Array.isArray(t) || (n = [], e.forEach((e) => {
 		n[e.materialIndex] = t;
 	})), n;
 }
 // node_modules/three-bvh-csg/src/core/Evaluator.js
-var uD = class {
+var dD = class {
 	get useCDTClipping() {
-		return this.triangleSplitter instanceof cw;
+		return this.triangleSplitter instanceof lw;
 	}
 	set useCDTClipping(e) {
-		e !== this.useCDTClipping && (this.triangleSplitter = e ? new cw() : new Cw());
+		e !== this.useCDTClipping && (this.triangleSplitter = e ? new lw() : new ww());
 	}
 	constructor() {
-		this.triangleSplitter = new Cw(), this.geometryBuilders = [], this.attributes = [
+		this.triangleSplitter = new ww(), this.geometryBuilders = [], this.attributes = [
 			"position",
 			"uv",
 			"normal"
-		], this.useGroups = !0, this.consolidateGroups = !0, this.removeUnusedMaterials = !0, this.debug = new TT();
+		], this.useGroups = !0, this.consolidateGroups = !0, this.removeUnusedMaterials = !0, this.debug = new ET();
 	}
 	getGroupRanges(e) {
 		return !this.useGroups || e.groups.length === 0 ? [{
@@ -18551,32 +18559,32 @@ var uD = class {
 			materialIndex: 0
 		}] : e.groups.map((e) => ({ ...e }));
 	}
-	evaluate(e, t, n, r = new dC()) {
+	evaluate(e, t, n, r = new fC()) {
 		let i = !0;
 		if (Array.isArray(n) || (n = [n]), Array.isArray(r) || (r = [r], i = !1), r.length !== n.length) throw Error("Evaluator: operations and target array passed as different sizes.");
 		e.prepareGeometry(), t.prepareGeometry();
 		let { triangleSplitter: a, geometryBuilders: o, attributes: s, useGroups: c, consolidateGroups: l, removeUnusedMaterials: u, debug: d } = this;
-		for (; o.length < r.length;) o.push(new iD());
+		for (; o.length < r.length;) o.push(new aD());
 		r.forEach((t, n) => {
-			o[n].initFromGeometry(e.geometry, s), aD(t.geometry, s);
-		}), d.init(), hE(e, t, n, a, o, { useGroups: c }), d.complete();
-		let f = this.getGroupRanges(e.geometry), p = lD(f, e.material), m = this.getGroupRanges(t.geometry), h = lD(m, t.material);
+			o[n].initFromGeometry(e.geometry, s), oD(t.geometry, s);
+		}), d.init(), gE(e, t, n, a, o, { useGroups: c }), d.complete();
+		let f = this.getGroupRanges(e.geometry), p = uD(f, e.material), m = this.getGroupRanges(t.geometry), h = uD(m, t.material);
 		m.forEach((e) => e.materialIndex += p.length);
 		let g = [...p, ...h], _ = [...f, ...m].map((e, t) => ({
 			...e,
 			index: t
 		}));
-		return c ? c && l && (_ = oD(_, g)).sort((e, t) => e.materialIndex - t.materialIndex) : _ = [{
+		return c ? c && l && (_ = sD(_, g)).sort((e, t) => e.materialIndex - t.materialIndex) : _ = [{
 			start: 0,
 			count: 1e400,
 			index: 0,
 			materialIndex: 0
 		}], r.forEach((t, n) => {
 			let r = t.geometry;
-			o[n].buildGeometry(r, _), e.matrixWorld.decompose(t.position, t.quaternion, t.scale), t.updateMatrix(), t.matrixWorld.copy(e.matrixWorld), c ? (t.material = g, l && cD(r.groups), u && (t.material = sD(r.groups, g))) : t.material = g[0];
+			o[n].buildGeometry(r, _), e.matrixWorld.decompose(t.position, t.quaternion, t.scale), t.updateMatrix(), t.matrixWorld.copy(e.matrixWorld), c ? (t.material = g, l && lD(r.groups), u && (t.material = cD(r.groups, g))) : t.material = g[0];
 		}), i ? r : r[0];
 	}
-	evaluateHierarchy(e, t = new dC()) {
+	evaluateHierarchy(e, t = new fC()) {
 		e.updateMatrixWorld(!0);
 		let n = (e, t) => {
 			let r = e.children;
@@ -18604,27 +18612,27 @@ var uD = class {
 	reset() {
 		this.triangleSplitter.reset();
 	}
-}, dD = 2e-4, fD = 250, pD = 40, mD = 5e5, hD = 0xff2a2a, gD = new uD();
-gD.attributes = ["position"], gD.useGroups = !1;
-var _D = /* @__PURE__ */ new WeakMap();
-function vD(e) {
-	let t = _D.get(e);
+}, fD = 2e-4, pD = 250, mD = 40, hD = 5e5, gD = 0xff2a2a, _D = new dD();
+_D.attributes = ["position"], _D.useGroups = !1;
+var vD = /* @__PURE__ */ new WeakMap();
+function yD(e) {
+	let t = vD.get(e);
 	if (!t) {
 		let { position: n } = e.attributes, r = new Float32Array(n.count * 3);
 		for (let e = 0; e < n.count; e++) r[e * 3] = n.getX(e), r[e * 3 + 1] = n.getY(e), r[e * 3 + 2] = n.getZ(e);
 		let i = new vo().setAttribute("position", new Ea(r, 3));
-		e.index && i.setIndex(e.index.clone()), i.computeBoundingBox(), i.boundsTree = new oS(i, { indirect: !0 }), t = {
+		e.index && i.setIndex(e.index.clone()), i.computeBoundingBox(), i.boundsTree = new sS(i, { indirect: !0 }), t = {
 			geometry: i,
 			triangles: (e.index?.count ?? n.count) / 3,
-			brushes: [new dC(i), new dC(i)]
-		}, _D.set(e, t);
+			brushes: [new fC(i), new fC(i)]
+		}, vD.set(e, t);
 	}
 	return t;
 }
-var yD = class {
+var bD = class {
 	constructor(e) {
-		this.mesh = e, this.solid = vD(e.geometry), this.box = new ca();
-		let t = this.solid.geometry.boundingBox, n = t.getSize(new J()), r = t.getCenter(new J()), i = new J().setFromMatrixScale(e.matrixWorld), a = (e) => Math.max(.5, 1 - 2 * dD / Math.max(n[e] * i[e], 1e-9));
+		this.mesh = e, this.solid = yD(e.geometry), this.box = new ca();
+		let t = this.solid.geometry.boundingBox, n = t.getSize(new J()), r = t.getCenter(new J()), i = new J().setFromMatrixScale(e.matrixWorld), a = (e) => Math.max(.5, 1 - 2 * fD / Math.max(n[e] * i[e], 1e-9));
 		this.smaller = new Y().makeTranslation(r).scale(new J(a("x"), a("y"), a("z"))).multiply(new Y().makeTranslation(r.clone().negate()));
 	}
 	place() {
@@ -18662,14 +18670,14 @@ var yD = class {
 			return r && r.face.normal.dot(n.direction) > 0;
 		}) : !1;
 	}
-}, bD = class {
+}, xD = class {
 	constructor(e, { onChange: t = () => {}, onSettled: n = () => {} } = {}) {
 		this.viewer = e, this.onChange = t, this.onSettled = n, this.options = {
 			enabled: !1,
 			shapes: "visual",
 			joined: !1
 		}, this.pairs = [], this.group = new fi(), this.group.name = "collisions", e.scene.add(this.group), this.volumeMaterial = new rf({
-			color: hD,
+			color: gD,
 			emissive: 7995392,
 			roughness: .6,
 			flatShading: !0,
@@ -18677,7 +18685,7 @@ var yD = class {
 			transparent: !0,
 			opacity: .95
 		}), this.lineMaterial = new c4({
-			color: hD,
+			color: gD,
 			linewidth: 2.5,
 			depthTest: !1,
 			transparent: !0
@@ -18694,7 +18702,7 @@ var yD = class {
 		if ((this.fresh || t !== this.view) && (this.fresh = !1, this.view?.setClashing(null), this.view = t, t ? this.collect(t) : (this.clear(), this.report([])), this.pose = null, this.slow = !1), !t) return;
 		let n = [...t.values.values()].join();
 		n !== this.pose && (this.pose = n, this.movedAt = e, this.stale = !0, this.settled = !1);
-		let r = e - this.movedAt > fD;
+		let r = e - this.movedAt > pD;
 		if (this.stale && (e >= (this.nextAt || 0) || r)) {
 			let t = performance.now();
 			this.stale = !1, this.report(this.findPairs()), this.draw(!this.slow || r), this.nextAt = e + (performance.now() - t) * 2;
@@ -18707,7 +18715,7 @@ var yD = class {
 			this.body.set(r, i);
 			let a = [];
 			e.links.get(r)[this.options.shapes].traverse((e) => {
-				e.isMesh && e.geometry.attributes.position?.count && a.push(new yD(e));
+				e.isMesh && e.geometry.attributes.position?.count && a.push(new bD(e));
 			}), a.length && this.shapes.set(r, a);
 			for (let e of t.childJoints.get(r) || []) {
 				let { child: r, type: a } = t.joints.get(e);
@@ -18760,14 +18768,14 @@ var yD = class {
 			r.box = new ca();
 			for (let [i, a] of r.contacts) {
 				let o = t.length;
-				xD(i, a, t);
+				SD(i, a, t);
 				for (let e = o; e < t.length; e += 3) r.box.expandByPoint(new J().fromArray(t, e));
-				if (r.box.isEmpty() && r.box.copy(i.box).intersect(a.box), !e || i.solid.triangles + a.solid.triangles > mD) continue;
+				if (r.box.isEmpty() && r.box.copy(i.box).intersect(a.box), !e || i.solid.triangles + a.solid.triangles > hD) continue;
 				let s = performance.now(), c = this.volume(i, a);
 				c && this.group.add(c), n += performance.now() - s;
 			}
 		}
-		e && (this.slow = n > pD);
+		e && (this.slow = n > mD);
 		let r = this.group.children[0];
 		if (r && (r.renderOrder = 7, r.onBeforeRender = (e) => {
 			e.state.buffers.depth.setMask(!0), e.clearDepth();
@@ -18780,7 +18788,7 @@ var yD = class {
 		let [n, r] = [e.solid.brushes[0], t.solid.brushes[1]], i;
 		n.matrixWorld.copy(e.mesh.matrixWorld), r.matrixWorld.copy(t.mesh.matrixWorld);
 		try {
-			i = gD.evaluate(n, r, 3);
+			i = _D.evaluate(n, r, 3);
 		} catch (e) {
 			return console.warn("No overlap volume:", e), null;
 		}
@@ -18808,19 +18816,21 @@ var yD = class {
 			lower: null
 		};
 		let a = r.values.get(n), o = (i) => (r.setValue(n, i, { clamp: !1 }), this.place(), this.shapes.get(e).some((e) => this.shapes.get(t).some((t) => e.overlaps(t)))), s = (e) => {
-			let t = a;
-			for (let n = 1; n <= 120; n++) {
-				let r = a + (e - a) * n / 120;
-				if (o(r)) t = r;
-				else {
+			let t = a, n = null;
+			for (let r = 1; r <= 120; r++) {
+				let i = a + (e - a) * r / 120;
+				if (o(i)) {
+					if (n !== null) return null;
+					t = i;
+				} else if (n === null) {
 					for (let e = 0; e < 14; e++) {
-						let e = (t + r) / 2;
-						o(e) ? t = e : r = e;
+						let e = (t + i) / 2;
+						o(e) ? t = e : i = e;
 					}
-					return r;
+					n = i;
 				}
 			}
-			return null;
+			return n;
 		}, c = {
 			upper: a > i.lower ? s(i.lower) : null,
 			lower: a < i.upper ? s(i.upper) : null
@@ -18828,25 +18838,21 @@ var yD = class {
 		return r.setValue(n, a, { clamp: !1 }), this.place(), c;
 	}
 };
-function xD(e, t, n) {
+function SD(e, t, n) {
 	let r = new yh();
 	e.solid.geometry.boundsTree.bvhcast(t.solid.geometry.boundsTree, e.frameOf(t), { intersectsTriangles(t, i) {
 		return t.intersectsTriangle(i, r, !0) && r.distanceSq() > 0 && n.push(...r.start.applyMatrix4(e.mesh.matrixWorld).toArray(), ...r.end.applyMatrix4(e.mesh.matrixWorld).toArray()), !1;
 	} });
 }
 // src/viewer/section.js
-var SD = {
+var CD = {
 	x: new J(1, 0, 0),
 	y: new J(0, 1, 0),
 	z: new J(0, 0, 1)
-}, CD = (e) => SD[e] ?? new J(...e), wD = 3108816, TD = 10;
-function ED(e, t) {
+}, wD = (e) => CD[e] ?? new J(...e), TD = 3108816, ED = 10;
+function eO(e, t) {
 	let n = e.getSize(new J()).divideScalar(2);
 	return Math.abs(t.x) * n.x + Math.abs(t.y) * n.y + Math.abs(t.z) * n.z;
-}
-function eO(e) {
-	for (; e; e = e.parent) if (!e.visible) return !1;
-	return !0;
 }
 var tO = class {
 	constructor(e, { onChange: t = () => {}, format: n = (e) => `${(e * 1e3).toFixed(1)} mm` } = {}) {
@@ -18855,7 +18861,7 @@ var tO = class {
 			onChange: t,
 			format: n
 		}), this.plane = new Eo(), this.on = !1, this.parts = [], this.group = new fi(), this.group.name = "section", e.scene.add(this.group), e.renderer.localClippingEnabled = !0, this.sheet = new Q(new md(1, 1), new ss({
-			color: wD,
+			color: TD,
 			transparent: !0,
 			opacity: .08,
 			side: 2,
@@ -18864,14 +18870,14 @@ var tO = class {
 			polygonOffsetFactor: -2,
 			polygonOffsetUnits: -2
 		}));
-		let r = new ll(new ru(this.sheet.geometry), new wc({ color: wD }));
+		let r = new ll(new ru(this.sheet.geometry), new wc({ color: TD }));
 		this.sheet.add(r), this.sheet.renderOrder = r.renderOrder = 3;
 		let i = document.createElement("div");
 		i.className = "label3d label3d--section", i.appendChild(document.createElement("span")), this.label = new C2(i), this.sheet.visible = this.label.visible = !1, e.scene.add(this.sheet, this.label);
 	}
 	set(e) {
 		let t = this.on;
-		if (this.on = !!e, this.at = e && { ...e }, this.normal = e && CD(e.axis), this.sheet.visible = this.on, this.on !== t && this.viewer.setHandle(e ? this : null), this.viewer.cut = e ? this.plane : null, e) {
+		if (this.on = !!e, this.at = e && { ...e }, this.normal = e && wD(e.axis), this.sheet.visible = this.on, this.on !== t && this.viewer.setHandle(e ? this : null), this.viewer.cut = e ? this.plane : null, e) {
 			let { at: t, flip: n } = e;
 			this.plane.normal.copy(this.normal).multiplyScalar(n ? 1 : -1), this.plane.constant = n ? -t : t;
 		}
@@ -18900,17 +18906,17 @@ var tO = class {
 		}), u = c.sub(s).cross(l.sub(s)).normalize();
 		if (!u.lengthSq()) return !0;
 		u.dot(r.direction) > 0 && u.negate();
-		let d = Object.keys(SD).find((e) => Math.abs(u[e]) > 1 - 1e-6), f = d || u.toArray();
+		let d = Object.keys(CD).find((e) => Math.abs(u[e]) > 1 - 1e-6), f = d || u.toArray();
 		return this.set({
 			axis: f,
-			at: CD(f).dot(n.point),
+			at: wD(f).dot(n.point),
 			flip: !!d && u[d] < 0
 		}), this.onChange(this.at), !0;
 	}
 	isFilled(e, t) {
 		let n = e.distanceTo(t.origin), r = (e, t, r) => new ch(e, t, 0, n).intersectObject(r, !1).length, i = t.direction.clone().negate();
 		return this.parts.some(({ mesh: n }) => {
-			if (!eO(n)) return !1;
+			if (!m6(n)) return !1;
 			let a = r(t.origin, t.direction, n);
 			return [n.material].flat()[0].side === 2 ? a % 2 == 1 : a > r(e, i, n);
 		});
@@ -18934,12 +18940,12 @@ var tO = class {
 		let [d, f] = this.range(a), p = Math.min(f, Math.max(d, r.at + u)), m = null;
 		for (let e of this.frames()) {
 			let t = Math.abs(e.point.dot(i) - p);
-			t < TD * l && t < (m?.off ?? 1e400) && (m = {
+			t < ED * l && t < (m?.off ?? 1e400) && (m = {
 				...e,
 				off: t
 			});
 		}
-		m && (p = m.point.dot(i)), this.label.visible = !0, this.label.position.copy(m ? m.point : r.point), this.label.position.addScaledVector(i, p - this.label.position.dot(i)), this.label.element.firstChild.textContent = `${SD[a] ? `${a.toUpperCase()} ` : ""}${this.format(p)}${m ? ` · ${m.name}` : ""}`, this.label.element.classList.toggle("is-snapped", !!m), this.set({
+		m && (p = m.point.dot(i)), this.label.visible = !0, this.label.position.copy(m ? m.point : r.point), this.label.position.addScaledVector(i, p - this.label.position.dot(i)), this.label.element.firstChild.textContent = `${CD[a] ? `${a.toUpperCase()} ` : ""}${this.format(p)}${m ? ` · ${m.name}` : ""}`, this.label.element.classList.toggle("is-snapped", !!m), this.set({
 			...this.at,
 			at: p
 		}), this.onChange(this.at);
@@ -18956,13 +18962,25 @@ var tO = class {
 			point: new J()
 		}];
 	}
+	bounds() {
+		let e = this.viewer.robots.map((e) => [
+			e.root.id,
+			...e.values?.values() ?? [],
+			...e.root.matrixWorld.elements
+		]).join();
+		return e !== this.pose && Object.assign(this, {
+			pose: e,
+			box: this.viewer.sceneBounds()
+		}), this.box;
+	}
 	range(e) {
-		let t = this.viewer.sceneBounds();
+		let t = this.bounds();
 		if (t.isEmpty()) return [-.5, .5];
-		let n = CD(e), [r, i] = [t.getCenter(new J()).dot(n), ED(t, n)];
+		let n = wD(e), [r, i] = [t.getCenter(new J()).dot(n), eO(t, n)];
 		return [r - i, r + i];
 	}
 	refresh() {
+		this.pose = null;
 		for (let { mesh: e, back: t, front: n, cap: r } of this.parts) {
 			for (let t of [e.material].flat()) t.clippingPlanes = null;
 			for (let e of [
@@ -19023,12 +19041,12 @@ var tO = class {
 	update() {
 		if (!this.on || ((this.view !== this.viewer.robot || this.parts.some(({ mesh: e }) => [e.material].flat()[0].clippingPlanes?.[0] !== this.plane)) && this.refresh(), !this.view)) return;
 		this.view.root.updateWorldMatrix(!0, !0);
-		let e = this.viewer.sceneBounds();
+		let e = this.bounds();
 		if (e.isEmpty()) return;
-		let t = this.plane.projectPoint(e.getCenter(new J()), new J()), n = new gn().setFromUnitVectors(SD.z, this.plane.normal), r = e.getSize(new J()), i = r.length() * 2, a = r.length() * .12, o = new J().crossVectors(Math.abs(this.normal.z) > .999 ? SD.y : SD.z, this.normal).normalize(), s = new J().crossVectors(this.normal, o);
-		this.sheet.position.copy(t), this.sheet.quaternion.setFromRotationMatrix(new Y().makeBasis(o, s, this.normal)), this.sheet.scale.set((ED(e, o) + a) * 2, (ED(e, s) + a) * 2, 1);
+		let t = this.plane.projectPoint(e.getCenter(new J()), new J()), n = new gn().setFromUnitVectors(CD.z, this.plane.normal), r = e.getSize(new J()), i = r.length() * 2, a = r.length() * .12, o = new J().crossVectors(Math.abs(this.normal.z) > .999 ? CD.y : CD.z, this.normal).normalize(), s = new J().crossVectors(this.normal, o);
+		this.sheet.position.copy(t), this.sheet.quaternion.setFromRotationMatrix(new Y().makeBasis(o, s, this.normal)), this.sheet.scale.set((eO(e, o) + a) * 2, (eO(e, s) + a) * 2, 1);
 		for (let { mesh: e, back: r, front: a, cap: o } of this.parts) {
-			if (r.visible = a.visible = o.visible = eO(e), !o.visible) continue;
+			if (r.visible = a.visible = o.visible = m6(e), !o.visible) continue;
 			for (let t of [r, a]) t.matrix.copy(e.matrixWorld), t.matrixWorldNeedsUpdate = !0;
 			o.position.copy(t), o.quaternion.copy(n), o.scale.setScalar(i);
 			let [s] = [e.material].flat();
@@ -19758,7 +19776,7 @@ var hk = class extends TO {
 		});
 	}
 	get size() {
-		return this.view.visualBounds().getSize(new J()).length() || 1;
+		return this.view.roughBounds().getSize(new J()).length() || 1;
 	}
 	meet(e) {
 		let { view: t } = this, n = {
@@ -25253,12 +25271,6 @@ var vP = class {
 		}
 		for (let [e, t] of this.cache) (t.state !== "ok" || e.startsWith("file:")) && this.cache.delete(e);
 	}
-	clearFiles() {
-		for (let e of this.blobUrls.values()) URL.revokeObjectURL(e);
-		this.blobUrls.clear(), this.files = [], this.urdfPath = "", this.packages.clear();
-		for (let e of [...this.cache.keys()]) e.startsWith("file:") && this.cache.delete(e);
-		this.textures?.clear();
-	}
 	blobUrlFor(e) {
 		let t = this.blobUrls.get(e.lower);
 		return t || (t = URL.createObjectURL(e.file), this.blobUrls.set(e.lower, t)), t;
@@ -25421,24 +25433,37 @@ async function yP(e, t) {
 	let s = (e) => {
 		let t = new fi();
 		t.name = e.name;
-		for (let n of e.meshes) {
-			let e = o.meshes[n], r = new vo();
-			r.setAttribute("position", new Z(e.attributes.position.array, 3)), r.setIndex(e.index.array), e.attributes.normal ? r.setAttribute("normal", new Z(e.attributes.normal.array, 3)) : r.computeVertexNormals();
-			let i = (e) => {
-				let t = new rf({
-					roughness: .55,
-					metalness: .05,
-					color: 0xc7c7c7
-				});
-				return e && t.color.setRGB(...e, st), t;
-			}, a = e.brep_faces || [], s = i(e.color);
-			a.some((e) => e.color) && (s = a.map((t) => i(t.color || e.color)), a.forEach((e, t) => r.addGroup(e.first * 3, (e.last - e.first + 1) * 3, t)));
-			let c = new Q(r, s);
-			c.name = e.name, t.add(c);
-		}
+		for (let n of e.meshes) t.add(bP(o.meshes[n]));
 		for (let n of e.children) t.add(s(n));
 		return t;
 	};
 	return s(o.root);
 }
-export { hk as Align, bD as CollisionCheck, sb as DEFAULT_DISPLAY, _6 as MOVABLE_TYPES, ik as Measure, vP as MeshLibrary, t6 as NAVIGATION, hb as RobotView, tO as SectionView, f6 as Viewer, ib as boxInertia, rb as formatMass, ub as jointLimits, tb as linkMasses, y6 as parseURDF, a3 as setMarkerInk, db as softLimits };
+function bP(e) {
+	let t = new vo();
+	t.setAttribute("position", new Z(e.attributes.position.array, 3)), t.setIndex(e.index.array), e.attributes.normal ? t.setAttribute("normal", new Z(e.attributes.normal.array, 3)) : t.computeVertexNormals();
+	let n = (e) => {
+		let t = new rf({
+			roughness: .55,
+			metalness: .05,
+			color: 0xc7c7c7
+		});
+		return e && t.color.setRGB(...e, st), t;
+	}, r = n(e.color), i = e.brep_faces || [];
+	if (i.some((e) => e.color)) {
+		let a = /* @__PURE__ */ new Map();
+		for (let t of i) {
+			let n = String(t.color || e.color);
+			a.has(n) || a.set(n, []), a.get(n).push(t);
+		}
+		let o = [];
+		r = [...a.values()].map((r, i) => {
+			let a = o.length;
+			for (let t of r) for (let n = t.first * 3; n < (t.last + 1) * 3; n++) o.push(e.index.array[n]);
+			return t.addGroup(a, o.length - a, i), n(r[0].color || e.color);
+		}), t.setIndex(o);
+	}
+	let a = new Q(t, r);
+	return a.name = e.name, a;
+}
+export { hk as Align, xD as CollisionCheck, sb as DEFAULT_DISPLAY, _6 as MOVABLE_TYPES, ik as Measure, vP as MeshLibrary, t6 as NAVIGATION, gb as RobotView, tO as SectionView, f6 as Viewer, ib as boxInertia, rb as formatMass, ub as jointLimits, tb as linkMasses, y6 as parseURDF, a3 as setMarkerInk, db as softLimits };

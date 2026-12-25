@@ -49,7 +49,7 @@ export function setupCollisions({ viewer, robots, settings, saveSettings, onSetL
     });
     let note = 'They start to touch there with the other joints as they are now.';
     if (!jointLimits(data)) note = data.type === 'continuous' ? 'This joint is continuous, so it has no limits.' : 'This joint has no <code>&lt;limit&gt;</code> yet.';
-    else if (!buttons.length) note = 'They collide wherever this joint is within its limits.';
+    else if (!buttons.length) note = 'No single limit on this joint keeps them apart.';
     $('collisionFix').innerHTML = `
       <label>Joint <select id="collisionJoint">${joints.map((j) => `<option ${j === joint ? 'selected' : ''}>${esc(j)}</option>`).join('')}</select></label>
       <div class="collision-buttons">${buttons.join('')}</div>
