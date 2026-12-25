@@ -524,8 +524,6 @@ button.robot-chip:hover { border-color: var(--ink-3); }
 .empty-scene .empty-close { position: absolute; top: 8px; right: 8px; }
 
 /* tooltip extras */
-.tt-robot { font-size: 11.5px; color: var(--ink-3); margin: -2px 0 6px 20px; }
-.tt-live { color: #1d7a37; font-weight: 700; }
 .tt-hint kbd { font-size: 10.5px; padding: 0 4px; }
 
 /* theme button */
@@ -547,7 +545,7 @@ button.robot-chip:hover { border-color: var(--ink-3); }
 [data-theme='dark'] .hud-hint,
 [data-theme='dark'] .drop-overlay { background: rgba(24, 24, 24, 0.85); }
 [data-theme='dark'] .tt-swatch { border-color: rgba(255, 255, 255, 0.25); }
-[data-theme='dark'] .badge--live, [data-theme='dark'] .tt-live { color: #5fd17f; }
+[data-theme='dark'] .badge--live { color: #5fd17f; }
 [data-theme='dark'] .badge--warn { color: #f0c24a; }
 [data-theme='dark'] .picker::backdrop { background: rgba(0, 0, 0, 0.55); }
 [data-theme='dark'] .dot-range:disabled::-webkit-slider-thumb { background: #555; box-shadow: 0 0 0 1px #555; }

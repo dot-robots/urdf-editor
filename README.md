@@ -99,8 +99,13 @@ sudo systemctl disable --now dot-urdf-editor   # stop it, also at boot
 python3 server/urdf_editor_server.py     # by hand, once it's built: http://<robot>.local:8081
 ```
 
-Options: `--port 8081`, `--config ~/.config/dot_urdf_editor/config.json` (the open URDFs),
+Options: `--port 8081`, `--config ~/.config/dot_urdf_editor/config.json` (the open robots),
 `--web-root dist`, `--host 127.0.0.1` (this machine only), `--read-only` (no saving).
+
+Everything stays as you left it, after a reload, a restart or in another browser: the open robots, edits
+that aren't saved to their file yet, and the joints. That's in the config file on the server. Files and
+meshes opened from a computer stay in the browser they were opened in. When a robot was changed in two
+browsers at once, the editor asks which one to keep.
 
 On a robot set up with [dot-robots/setup](https://github.com/dot-robots/setup), it's the **URDF
 Editor** button on the robot's home page, `http://<robot>/urdf-editor/`: nginx passes that to the
@@ -120,7 +125,7 @@ is installed (source your ROS setup before starting the server); they open read-
 
 ### Without the server
 
-`npm run dev` (or any static copy of `dist/`) still works on its own. The list is kept in
+`npm run dev` (or any static copy of `dist/`) still works on its own. The robots are kept in
 the browser, and robots are opened from files instead of paths. **Download** gives back what you
 opened with your edits in it: a URDF, or a zip of the folder, package or zip it came from. An edited
 xacro is added as a URDF next to it.
@@ -140,8 +145,9 @@ and `?sample=dot_rover`.
 
 Once Pages is on (**Settings → Pages**, source **GitHub Actions**), every push to `main` is tested, built and
 published by `.github/workflows/pages.yml`. There's no editor
-server there, so URDFs are opened from the visitor's computer and saved by downloading; the list of open
-robots stays in their browser.
+server there: URDFs are opened from the visitor's computer and saved by downloading. The website keeps
+nothing, on a server or in the browser: reloading the page starts again from the example. That's what
+`npm run build:website` makes (`HOSTED` in `src/app/storage.js`).
 
 For a subdomain: add a DNS record `CNAME <subdomain> dot-robots.github.io` where the domain's DNS is, then set
 the same name under **Settings → Pages → Custom domain** and turn on **Enforce HTTPS**.
@@ -174,6 +180,8 @@ src/
   main.js               starts the app: the shared objects, tabs, boot
   app/                  the app's shell
     backend.js            talks to the server (or keeps the list in the browser without it)
+    keep.js               keeps the open robots, and what other browsers changed
+    storage.js            what's kept in this browser (nothing on the website), and opened files
     settings.js           this browser's settings
     add-robots.js         opening URDFs: by path, files, folders, drag and drop, samples, ?path=, ?urdf=
     files.js, xacro.js, explorer.js  files, folders, zips and ROS packages from this computer

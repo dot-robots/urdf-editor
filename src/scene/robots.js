@@ -8,7 +8,8 @@ const rid = () => Math.random().toString(36).slice(2, 9);
  *   view     the RobotView built from the last valid text
  *
  * Events: 'list' (entries/status changed), 'rebuilt' (detail: entry), 'meshes' (detail: entry),
- *         'active', 'save' (config should be persisted), 'disk' (detail: {entry, reloaded}).
+ *         'active', 'save' (something to keep: see app/keep.js), 'removed' (detail: entry), 'adopted' (detail:
+ *         entry, changed in another browser), 'disk' (detail: {entry, reloaded}).
  */
 export class RobotManager extends EventTarget {
   constructor({ viewer, backend, settings }) {
@@ -63,10 +64,11 @@ export class RobotManager extends EventTarget {
       source: def.path ? 'path' : 'inline',
       path: def.path || null,
       label: def.label || '',
-      text: def.text ?? '',
+      text: def.text ?? def.draft ?? '',
       savedText: def.text ?? '',
-      local: !!def.local, // opened from files in this browser: meshes don't survive a reload
-      upload: def.upload || null, // the files it came from (app/files.js), to download them again
+      local: !!def.local, // opened from files on this computer
+      upload: def.upload || null, // the files it came from (app/files.js)
+      files: def.files || null, // the id of those, also when they're in another browser
       openedText: def.openedText ?? def.text ?? '', // before any edits
       transient: !!def.transient, // from the page URL: not saved in the config
       group: this.viewer.addGroup(`robot:${id}`),
@@ -77,9 +79,11 @@ export class RobotManager extends EventTarget {
       loadError: null,
       loading: false,
       readOnly: false,
-      dirty: false,
+      dirty: def.draft !== undefined, // edits that aren't in the file yet
+      saving: false,
       diskChanged: false,
-      mtime: 0,
+      mtime: def.mtime || 0, // of the file the edits are based on
+      diskMtime: 0, // of the file as it is
       meshLib: meshLib || new MeshLibrary(),
       remembered: new Map(Object.entries(def.joints || {})), // joint values set with the sliders
     };
@@ -92,7 +96,7 @@ export class RobotManager extends EventTarget {
     return e;
   }
 
-  remove(e) {
+  remove(e, { save = true } = {}) {
     e.view?.dispose();
     e.group.removeFromParent();
     this.entries = this.entries.filter((x) => x !== e);
@@ -102,7 +106,30 @@ export class RobotManager extends EventTarget {
     }
     this.syncViewer();
     this.emit('list');
+    if (!save) return;
+    this.emit('removed', e);
     this.emit('save');
+  }
+
+  /** Take over a robot as another browser left it. */
+  async adopt(e, def) {
+    const same = def.text === (e.source === 'inline' ? e.text : undefined) && def.path === (e.path ?? undefined) && def.draft === (e.dirty ? e.text : undefined);
+    e.remembered = new Map(Object.entries(def.joints || {}));
+    e.name = def.name;
+    if (same) {
+      this.applyValues(e);
+    } else {
+      Object.assign(e, { source: def.path ? 'path' : 'inline', path: def.path || null, text: def.text ?? def.draft ?? e.text, dirty: def.draft !== undefined, mtime: def.mtime || 0, diskChanged: false });
+      if (def.path) e.meshLib.resolver = this.backend.assetResolver(def.path);
+      else Object.assign(e, { savedText: e.text, openedText: def.openedText ?? e.text });
+      await this.load(e);
+    }
+    this.emit('adopted', e);
+  }
+
+  setElsewhere(e, def) {
+    e.elsewhere = def;
+    this.emit('list');
   }
 
   // ---- loading + building -------------------------------------------------------------------
@@ -114,14 +141,15 @@ export class RobotManager extends EventTarget {
       try {
         const r = await this.backend.readUrdf(e.path);
         e.path = r.path;
-        e.savedText = r.text;
-        e.mtime = r.mtime;
+        e.savedText = r.text.replace(/\r\n?/g, '\n'); // as in the editor; the server puts the file's own back
+        e.diskMtime = r.mtime;
         e.readOnly = r.readOnly;
         e.loadError = null;
-        e.diskChanged = false;
-        if (!e.dirty || force) {
-          e.text = r.text;
-          e.dirty = false;
+        if (e.text === e.savedText) e.dirty = false;
+        e.diskChanged = e.dirty && e.mtime !== r.mtime;
+        if (!e.dirty) {
+          e.text = e.savedText;
+          e.mtime = r.mtime;
         }
         e.meshLib.resolver = this.backend.assetResolver(r.path);
         if (force) e.meshLib.cache.clear(); // meshes may have changed too
@@ -169,27 +197,33 @@ export class RobotManager extends EventTarget {
 
   /** Editor text changed. */
   setText(e, text) {
+    if (text !== e.text) e.transient = false; // a robot from a link: once it's edited it's kept
     e.text = text;
     e.dirty = e.source === 'path' ? text !== e.savedText : false;
     this.rebuild(e);
-    if (e.source === 'inline') this.emit('save');
+    this.emit('save');
   }
 
   async saveToDisk(e) {
-    const r = await this.backend.saveUrdf(e.path, e.text);
-    e.savedText = e.text;
-    e.dirty = false;
-    e.diskChanged = false;
-    e.mtime = r.mtime;
+    const { text } = e;
+    e.saving = true;
+    try {
+      const r = await this.backend.saveUrdf(e.path, text);
+      // What was typed meanwhile isn't in the file.
+      Object.assign(e, { savedText: text, dirty: e.text !== text, diskChanged: false, mtime: r.mtime, diskMtime: r.mtime });
+    } finally {
+      e.saving = false;
+    }
     this.emit('list');
+    this.emit('save');
   }
 
   /** Save under a new name and go on editing that file. The original stays as it was last saved. */
   async saveAs(e, path) {
     const { text } = e;
     const r = await this.backend.createUrdf(path, text);
-    Object.assign(e, { source: 'path', path: r.path, label: r.path, mtime: r.mtime, savedText: text, dirty: e.text !== text });
-    Object.assign(e, { local: false, upload: null, transient: false, readOnly: false, diskChanged: false, loadError: null });
+    Object.assign(e, { source: 'path', path: r.path, label: r.path, mtime: r.mtime, diskMtime: r.mtime, savedText: text, dirty: e.text !== text });
+    Object.assign(e, { local: false, upload: null, files: null, transient: false, readOnly: false, diskChanged: false, loadError: null });
     e.name = this.uniqueName(r.path.split('/').pop().replace(/\.urdf$/i, ''), e.id);
     e.meshLib.resolver = this.backend.assetResolver(r.path);
     this.rebuild(e);
@@ -199,20 +233,15 @@ export class RobotManager extends EventTarget {
   /** Poll path robots for changes made outside the editor. */
   async checkDisk() {
     for (const e of this.entries) {
-      if (e.source !== 'path' || e.loading || !e.mtime) continue;
+      if (e.source !== 'path' || e.loading || e.saving || !e.diskMtime) continue;
       try {
         const { mtime } = await this.backend.statUrdf(e.path);
-        if (mtime <= e.mtime + 1e-6) continue;
+        if (mtime === e.diskMtime || e.saving) continue; // not "newer": a copied or restored file can be older
         if (e.dirty) {
-          if (!e.diskChanged) {
-            e.diskChanged = true;
-            this.emit('list');
-            this.emit('disk', { entry: e, reloaded: false });
-          }
-        } else {
-          await this.load(e, { force: true });
-          this.emit('disk', { entry: e, reloaded: true });
-        }
+          Object.assign(e, { diskChanged: true, diskMtime: mtime });
+          this.emit('list');
+        } else await this.load(e, { force: true });
+        this.emit('disk', { entry: e, reloaded: !e.dirty });
       } catch {
         /* file temporarily missing (e.g. being rewritten): try again next time */
       }
@@ -247,11 +276,17 @@ export class RobotManager extends EventTarget {
     }
   }
 
-  serialize() {
-    return this.entries.filter((e) => !e.transient).map((e) => ({
+  /** What's kept of a robot: add() makes it again from this. */
+  serialize(e) {
+    const joints = Object.fromEntries([...e.remembered].filter(([, v]) => v));
+    return {
       id: e.id,
       name: e.name,
-      ...(e.source === 'path' ? { path: e.path } : { text: e.text, openedText: e.openedText === e.text ? undefined : e.openedText, label: e.label, local: e.local || undefined }),
-    }));
+      ...(e.source === 'path' ? { path: e.path, ...(e.dirty && !e.readOnly && { draft: e.text, mtime: e.mtime }) }
+        : { text: e.text, openedText: e.openedText === e.text ? undefined : e.openedText, label: e.label, local: e.local || undefined }),
+      files: e.upload?.id ?? e.files ?? undefined,
+      urdfPath: e.meshLib.urdfPath || undefined,
+      joints: Object.keys(joints).length ? joints : undefined,
+    };
   }
 }

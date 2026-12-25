@@ -4,6 +4,7 @@ import { MOVABLE_TYPES } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
 import { download, isXacro, packUpload } from '../app/files.js';
 import { STORE } from '../app/settings.js';
+import { HOSTED, tabStorage } from '../app/storage.js';
 import { SAMPLES } from '../samples/index.js';
 import { setupCollisions } from './collisions.js';
 import { createEditor } from './editor.js';
@@ -111,6 +112,7 @@ export function createModel(app) {
     const v = e.view.setValue(name, value);
     e.remembered.set(name, v);
     collisions.moved(name);
+    robots.emit('save');
     if (e === robots.active) panel.refresh();
     if (state.hover) app.showTooltip();
   }
@@ -164,6 +166,7 @@ export function createModel(app) {
     respect.addEventListener('change', () => {
       settings.respectLimits = respect.checked;
       robots.setRespectLimits(respect.checked);
+      robots.emit('save');
       syncPanel(true);
       if (state.hover) app.showTooltip();
       saveSettings();
@@ -197,6 +200,7 @@ export function createModel(app) {
       const e = robots.active;
       if (!e?.view) return;
       for (const name of e.view.values.keys()) fn(e, name, e.view.joints.get(name).data);
+      robots.emit('save');
       panel.refresh();
       if (state.hover) app.showTooltip();
     };
@@ -329,6 +333,7 @@ export function createModel(app) {
         e.remembered.set(name, e.view.setValue(name, v));
         collisions.moved(name);
       }
+      robots.emit('save');
       panel.refresh();
     },
   });
@@ -341,10 +346,10 @@ export function createModel(app) {
     if (robots.entries.includes(e)) robots.setText(e, text);
   }
 
-  // Undo history survives a reload. shortcut: only in this tab, use localStorage if it has to outlive the tab.
+  // Undo history survives a reload. shortcut: only in this tab, use IndexedDB if undo has to outlive the tab.
   let savedStates = {}; // robot id -> its editor state from before the reload
   try {
-    savedStates = JSON.parse(sessionStorage.getItem(STORE.history)) || {};
+    savedStates = JSON.parse(tabStorage.getItem(STORE.history)) || {};
   } catch { /* start without */ }
   window.addEventListener('pagehide', () => {
     const states = {};
@@ -353,9 +358,9 @@ export function createModel(app) {
       states[e.id] = s ? editor.saveState(s) : savedStates[e.id];
     }
     try {
-      sessionStorage.setItem(STORE.history, JSON.stringify(states));
+      tabStorage.setItem(STORE.history, JSON.stringify(states));
     } catch {
-      sessionStorage.removeItem(STORE.history); // too big: better none than an old one
+      tabStorage.removeItem(STORE.history); // too big: better none than an old one
     }
   });
 
@@ -418,7 +423,13 @@ export function createModel(app) {
     $('roBadge').hidden = !(e?.readOnly && e.source === 'path');
 
     const banner = $('editorBanner');
-    if (e?.diskChanged) {
+    if (state.notLoaded) {
+      banner.hidden = false;
+      banner.innerHTML = '<span><b>Your robots couldn\'t be loaded.</b> They are still kept, but nothing you do now is.</span><button class="btn small" data-banner="again">Try again</button>';
+    } else if (e?.elsewhere) {
+      banner.hidden = false;
+      banner.innerHTML = '<span>This robot was also changed in another browser.</span><button class="btn small" data-banner="theirs">Load that one</button><button class="btn small" data-banner="mine">Keep mine</button>';
+    } else if (e?.diskChanged) {
       banner.hidden = false;
       banner.innerHTML = `<span>The file changed on disk, and you have unsaved edits.</span><button class="btn small" data-banner="reload">Load the file</button><button class="btn small" data-banner="keep">Keep mine</button>`;
     } else if (e?.loadError) {
@@ -426,10 +437,14 @@ export function createModel(app) {
       banner.innerHTML = `<span><b>Couldn't read ${esc(e.path)}</b>: ${esc(e.loadError)}</span><button class="btn small" data-banner="retry">Retry</button>`;
     } else if (e?.local) {
       banner.hidden = false;
-      banner.innerHTML = `<span>Opened from this computer. Download before you reload the page: after that only the URDF is kept.</span><button class="btn small" data-action="add-meshes">Add meshes</button>`;
+      const files = HOSTED ? 'Nothing is kept on this website: download it before you reload or close the page.'
+        : e.upload?.kept ? 'Its files are kept in this browser.'
+          : e.upload ? "Its files couldn't be kept in this browser: download it before you reload the page. After that only the URDF is kept."
+            : 'Its other files are in the browser it was opened in.';
+      banner.innerHTML = `<span>Opened from this computer. ${files}</span><button class="btn small" data-action="add-meshes">Add meshes</button>`;
     } else if (e && sampleOf(e) && textOf(e) !== originalOf(e)) {
       banner.hidden = false;
-      banner.innerHTML = `<span>This is your copy of the ${esc(sampleOf(e).title)} example, with changes. The example itself stays as it was.</span><button class="btn small" data-banner="reset">Back to the example</button>`;
+      banner.innerHTML = `<span>This is your copy of the ${esc(sampleOf(e).title)} example, with changes. ${HOSTED ? 'Nothing is kept on this website: download it before you reload or close the page.' : 'The example itself stays as it was.'}</span><button class="btn small" data-banner="reset">Back to the example</button>`;
     } else banner.hidden = true;
 
     const stepsOff = (what, off) => stepButtons(what).forEach((b) => (b.disabled = off));
@@ -444,16 +459,19 @@ export function createModel(app) {
   $('editorBanner').addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-banner]');
     const e = robots.active;
-    if (!b || !e) return;
+    if (!b || (!e && b.dataset.banner !== 'again')) return;
     if (b.dataset.banner === 'reload' || b.dataset.banner === 'retry') {
-      e.dirty = false;
+      if (b.dataset.banner === 'reload') e.dirty = false;
       await robots.load(e, { force: true });
       syncEditorText(e);
+      robots.emit('save');
     } else if (b.dataset.banner === 'reset') reset();
     else if (b.dataset.banner === 'keep') {
       e.diskChanged = false;
-      e.mtime = Date.now() / 1000; // don't ask again for this change
-    }
+      e.mtime = e.diskMtime; // don't ask again for this change
+      robots.emit('save');
+    } else if (b.dataset.banner === 'again') location.reload();
+    else await app.keeping.settle(e, b.dataset.banner === 'theirs');
     updateEditorChrome();
   });
 
@@ -737,12 +755,6 @@ export function createModel(app) {
         else if (a) downloadRobot(a);
       }
     });
-    window.addEventListener('beforeunload', (e) => {
-      if (robots.entries.some((x) => x.dirty)) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    });
   }
 
   // ---- the robots changed ---------------------------------------------------------------------------------
@@ -768,8 +780,9 @@ export function createModel(app) {
     applyEditorTarget();
     masses.render();
   });
-  robots.addEventListener('values', (ev) => {
-    if (ev.detail === robots.active) panel.refresh();
+  robots.addEventListener('adopted', (ev) => {
+    syncEditorText(ev.detail);
+    if (ev.detail === robots.active) syncPanel();
   });
   robots.addEventListener('disk', (ev) => {
     const { entry: e, reloaded } = ev.detail;
@@ -827,5 +840,6 @@ export function createModel(app) {
     applyEditorTarget,
     setDark: (dark) => editor.setDark(dark),
     updateEditorChrome,
+    flush: flushParse,
   };
 }

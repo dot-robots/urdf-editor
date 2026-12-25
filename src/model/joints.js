@@ -1,4 +1,5 @@
 import { MOVABLE_TYPES, jointLimits, softLimits } from '../../vendor/3dview/engine.js';
+import { esc } from '../app/dom.js';
 import { pulledTo, resisted } from './resist.js';
 
 const TAU = Math.PI * 2;
@@ -25,8 +26,6 @@ export function fmtJoint(j, v, degrees) {
   if (degrees) return { text: ((v * 180) / Math.PI).toFixed(1), unit: '°' };
   return { text: v.toFixed(3), unit: 'rad' };
 }
-
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /** The safety controller's limits and gains, as text. */
 export function safetyText(j, degrees) {
@@ -63,7 +62,7 @@ export class JointPanel {
     this.onReveal = onReveal;
     this.rows = new Map();
     this.robot = null;
-    this.settings = { respectLimits: true, degrees: true, manual: true, live: false, resistSoft: true, filter: '' };
+    this.settings = { respectLimits: true, degrees: true, manual: true, resistSoft: true, filter: '' };
     this.hot = null;
     this.pull = null; // the slider being dragged against its soft limits
     window.addEventListener('pointermove', (e) => {
@@ -76,7 +75,7 @@ export class JointPanel {
 
   setSettings(partial) {
     Object.assign(this.settings, partial);
-    this.listEl.closest('.joints-card')?.classList.toggle('inspect-mode', !this.settings.manual || !!this.settings.live);
+    this.listEl.closest('.joints-card')?.classList.toggle('inspect-mode', !this.settings.manual);
     if ('filter' in partial) this.applyFilter();
     for (const name of this.rows.keys()) this.updateRow(name, true);
   }
@@ -196,7 +195,7 @@ export class JointPanel {
     if (!r || !this.robot) return;
     const { joint: j, slider, input, row } = r;
     const { degrees, respectLimits } = this.settings;
-    const manual = this.settings.manual && !this.settings.live;
+    const { manual } = this.settings;
     const raw = this.robot.getValue(name);
     // Continuous joints (wheels) can spin forever: show the angle within ±180°.
     const v = j.type === 'continuous' ? Math.atan2(Math.sin(raw), Math.cos(raw)) : raw;

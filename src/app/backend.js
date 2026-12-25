@@ -1,6 +1,7 @@
 // Talks to server/urdf_editor_server.py when the editor is served by it (e.g. on the
 // robot's Raspberry Pi). Without it the editor still works, keeping its robot list in
-// localStorage and loading robots from files you open or drop.
+// localStorage and loading robots from files you open or drop. The website keeps nothing.
+import { HOSTED, storage } from './storage.js';
 
 const LOCAL_CONFIG = 'dot-urdf-editor:robots';
 const api = (p) => new URL(`api/${p}`, document.baseURI).href;
@@ -40,33 +41,38 @@ export class Backend {
     return !!this.info;
   }
 
-  async detect() {
-    try {
-      const res = await fetch(api('info'), { cache: 'no-store' });
-      const info = res.ok ? await res.json() : null;
-      this.info = info?.server === 'dot-urdf-editor' ? info : null;
-    } catch {
-      this.info = null;
-    }
-    return this.server;
+  /** Are the robots kept, so they're there again after a reload? */
+  get keeps() {
+    return this.server ? !this.info.readOnly : !HOSTED;
   }
 
-  async loadConfig() {
-    if (this.server) return { ...EMPTY_CONFIG, ...(await json(await fetch(api('config'), { cache: 'no-store' }))) };
+  /** Is there an editor server? Throws if there is but it can't be reached: that's not the same as none. */
+  async detect() {
+    if (HOSTED) return;
+    const res = await fetch(api('info'), { cache: 'no-store' });
+    if (!res.ok && res.status !== 404 && !import.meta.env.DEV) throw new Error(`${res.status} ${res.statusText}`);
+    const info = res.ok ? await res.json().catch(() => null) : null;
+    this.info = info?.server === 'dot-urdf-editor' ? info : null;
+  }
+
+  /** The kept robots. With `rev`, only if the list changed since that one. */
+  async loadConfig(rev = null) {
+    if (this.server) return json(await fetch(api(rev === null ? 'config' : `config?rev=${rev}`), { cache: 'no-store' }));
     try {
-      return { ...EMPTY_CONFIG, ...JSON.parse(localStorage.getItem(LOCAL_CONFIG) || '{}') };
+      return { ...EMPTY_CONFIG, ...JSON.parse(storage.getItem(LOCAL_CONFIG) || '{}') };
     } catch {
       return structuredClone(EMPTY_CONFIG);
     }
   }
 
-  async saveConfig(config) {
+  /** changed: robots, removed: ids; all(): every robot. leaving: the page is closing. @returns {Promise<{rev, conflicts}>} */
+  async saveConfig({ changed, removed, all }, { leaving = false } = {}) {
     if (this.server) {
-      if (this.info.readOnly) return;
-      await json(await fetch(api('config'), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config) }));
-    } else {
-      localStorage.setItem(LOCAL_CONFIG, JSON.stringify(config));
+      return json(await fetch(api('config'), { method: 'PUT', keepalive: leaving, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ changed, removed }) }));
     }
+    // shortcut: with two tabs open the last one to save wins, merge them if people do that without a server
+    storage.setItem(LOCAL_CONFIG, JSON.stringify({ ...EMPTY_CONFIG, initialized: true, robots: all() }));
+    return { conflicts: [] };
   }
 
   /** @returns {Promise<{path, text, mtime, readOnly}>} */

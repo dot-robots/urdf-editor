@@ -267,7 +267,7 @@ function removal(state, from, to) {
 }
 
 /** The edits that give an element these attributes (null: without it). It's added, with `children` as its lines inside, if it isn't there, and taken out if `attrs` is null or nothing is left of it. */
-function elementChanges(state, { path, attrs, children = [] }) {
+export function elementChanges(state, { path, attrs, children = [] }) {
   const el = findElement(state, path);
   const given = Object.entries(attrs || {}).filter(([, v]) => v !== null);
   if (!el) {

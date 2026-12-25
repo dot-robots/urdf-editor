@@ -1,5 +1,6 @@
-// Settings kept in this browser only (the shared scene is in the config: see backend.js).
+// Settings kept in this browser only (the open robots are in the config: see keep.js).
 import { DEFAULT_DISPLAY } from '../../vendor/3dview/engine.js';
+import { storage } from './storage.js';
 
 export const STORE = { settings: 'dot-urdf-editor:settings', legacyUrdf: 'dot-viewer:urdf', history: 'dot-urdf-editor:history' };
 
@@ -19,17 +20,18 @@ const DEFAULTS = {
   editorCollapsed: false,
   sideWidth: null, // px; null: the default for the screen
   editAll: false, // the Edit tab shows every part, not one
+  activeRobot: null, // the id of the one being edited
   tab: 'joints', // the open side-panel tab
   emptyHintClosed: false, // the "No robots yet" card was closed
 };
 
 export const settings = (() => {
   try {
-    const s = JSON.parse(localStorage.getItem(STORE.settings) || '{}');
+    const s = JSON.parse(storage.getItem(STORE.settings) || '{}');
     return { ...DEFAULTS, ...s, display: { ...DEFAULTS.display, ...(s.display || {}) } };
   } catch {
     return structuredClone(DEFAULTS);
   }
 })();
 
-export const saveSettings = () => localStorage.setItem(STORE.settings, JSON.stringify(settings));
+export const saveSettings = () => storage.setItem(STORE.settings, JSON.stringify(settings));

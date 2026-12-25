@@ -7,6 +7,7 @@ import { setupExplorer } from './explorer.js';
 import { expandXacro } from './xacro.js';
 import { MeshLibrary } from '../../vendor/3dview/engine.js';
 import { SAMPLES } from '../samples/index.js';
+import { keepUpload, loadUpload } from './storage.js';
 
 /** onAdded() refreshes the lists that show robots. */
 export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
@@ -108,8 +109,10 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
         e.upload.zips.push(...upload.zips);
         e.upload.packages.push(...upload.packages);
       } else e.upload = upload;
+      keep(e.upload);
       toast(`Added ${entries.length} file${entries.length > 1 ? 's' : ''} to ${e.name}`);
       robots.rebuild(e);
+      robots.emit('save');
     } catch (err) {
       toast(err.message, true);
     }
@@ -118,6 +121,19 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
   function useFiles(meshLib, { entries, packages }) {
     meshLib.addFiles(entries);
     for (const { name, dir } of packages) meshLib.packages.set(name, dir);
+  }
+
+  const keep = (upload) => keepUpload(upload).then(() => robots.emit('list'));
+
+  /** Open robots again from what was kept of them (see serialize in scene/robots.js). */
+  async function restore(defs) {
+    const uploads = await Promise.all(defs.map((def) => def.files && loadUpload(def.files)));
+    await Promise.all(defs.map((def, i) => {
+      const meshLib = new MeshLibrary();
+      if (uploads[i]) useFiles(meshLib, uploads[i]);
+      meshLib.urdfPath = def.urdfPath;
+      return robots.add({ ...def, upload: uploads[i] }, { activate: false, save: false, meshLib });
+    }));
   }
 
   /** Open one of the files as a robot; the others are where its meshes are. */
@@ -133,6 +149,7 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
       throw new Error(`Couldn't expand ${name}: ${err.message}`);
     }
     meshLib.urdfPath = path;
+    if (!upload.id) keep(upload);
     await addRobot({ text, label: `${name} (local files)`, local: true, upload }, { meshLib });
     toast(isXacro(path) ? `Opened ${name}, expanded to a URDF. Edits go in a URDF next to it, not in the xacro.` : `Opened ${name}`);
   }
@@ -236,5 +253,5 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
     }
   }
 
-  return { addRobot, openFromLink };
+  return { openFromLink, restore };
 }

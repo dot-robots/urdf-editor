@@ -1,10 +1,11 @@
 // Light and dark: light until the user picks dark, here or in any other Dot tool on the same address (the
 // portal, slides...): they all share localStorage 'theme'.
 import { $ } from './dom.js';
+import { storage } from './storage.js';
 
 const savedDark = () => {
   try {
-    return localStorage.getItem('theme') === 'dark';
+    return storage.getItem('theme') === 'dark';
   } catch {
     return false;
   }
@@ -25,7 +26,7 @@ export function setupTheme({ onChange }) {
   };
   const pick = (value) => {
     try {
-      localStorage.setItem('theme', value ? 'dark' : 'light');
+      storage.setItem('theme', value ? 'dark' : 'light');
     } catch {
       // not remembered, nothing else lost
     }

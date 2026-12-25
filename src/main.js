@@ -8,6 +8,8 @@ import './styles/index.css';
 import { NAVIGATION, Viewer, jointLimits, setMarkerInk } from '../vendor/3dview/engine.js';
 import { $ } from './app/dom.js';
 import { settings, saveSettings, STORE } from './app/settings.js';
+import { HOSTED, cleanUploads, storage } from './app/storage.js';
+import { setupKeeping } from './app/keep.js';
 import { Backend, EMPTY_CONFIG } from './app/backend.js';
 import { Tooltip, describe } from './app/tooltip.js';
 import { toast } from './app/toast.js';
@@ -19,18 +21,16 @@ import { SAMPLES } from './samples/index.js';
 import { RobotManager } from './scene/robots.js';
 import { createModel } from './model/index.js';
 
-const state = { hover: null, booted: false }; // hover: { pick, x, y }
+const state = { hover: null, booted: false, notLoaded: false }; // hover: { pick, x, y }; notLoaded: the kept robots couldn't be read
 const app = {
   settings,
   saveSettings,
   state,
-  config: structuredClone(EMPTY_CONFIG), // the open robots (server or localStorage)
   backend: new Backend(),
   tooltip: new Tooltip($('tooltip')),
   toast,
   showTooltip,
   updateHint,
-  scheduleConfigSave,
 };
 const { backend, tooltip } = app;
 
@@ -65,7 +65,17 @@ const theme = setupTheme({
   },
 });
 
-setInterval(() => backend.server && robots.checkDisk(), 3000);
+setInterval(() => {
+  if (!backend.server || !state.booted) return;
+  robots.checkDisk();
+  app.keeping.check();
+}, 3000);
+function rememberActive() {
+  if (!state.booted || !robots.active) return;
+  settings.activeRobot = robots.active.id;
+  saveSettings();
+}
+robots.addEventListener('active', rememberActive);
 
 // ---- tooltip -------------------------------------------------------------------------------------------
 function showTooltip() {
@@ -100,23 +110,6 @@ robots.addEventListener('rebuilt', (ev) => {
   tooltip.hide();
 });
 robots.addEventListener('meshes', () => viewer.updateGround());
-
-// ---- saving the list of open robots ------------------------------------------------------------------------
-let configTimer = null;
-function scheduleConfigSave() {
-  if (!state.booted) return;
-  clearTimeout(configTimer);
-  configTimer = setTimeout(saveConfig, 400);
-}
-async function saveConfig() {
-  app.config = { ...app.config, initialized: true, robots: robots.serialize() };
-  try {
-    await backend.saveConfig(app.config);
-  } catch (err) {
-    toast(`Couldn't save the editor config: ${err.message}`, true);
-  }
-}
-robots.addEventListener('save', () => scheduleConfigSave());
 
 // ---- side panel tabs -------------------------------------------------------------------------------------
 const TABS = ['joints', 'edit', 'tree', 'materials'];
@@ -215,6 +208,7 @@ function setupKeys() {
 // ---- boot ------------------------------------------------------------------------------------------------
 async function boot() {
   const adding = setupAddRobots({ robots, viewer, backend, toast, onAdded: () => model.updateEditorChrome() });
+  app.keeping = setupKeeping({ backend, robots, toast, restore: adding.restore, flush: model.flush });
   setupMenus();
   setupViewSettings({ settings, saveSettings, robots, viewer, onMarkerScale: () => model.applyEditorTarget(), onPartColors: () => model.showParts(), onSoftLimits: () => model.refreshJoints() });
   model.setup();
@@ -224,29 +218,42 @@ async function boot() {
   updateHint();
   theme.apply();
 
-  await backend.detect();
+  // The robots that were kept. The server may only just be starting too, so a few tries.
+  let config = EMPTY_CONFIG;
+  for (let tries = 1; ; tries++) {
+    try {
+      await backend.detect();
+      config = { ...EMPTY_CONFIG, ...(await backend.loadConfig()) };
+      break;
+    } catch (err) {
+      console.warn(err);
+      if (tries === 3) {
+        state.notLoaded = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
   $('addPathSmall').textContent = backend.server ? 'stays in the list until you close it' : 'needs the editor server';
 
-  try {
-    app.config = await backend.loadConfig();
-  } catch (err) {
-    toast(`Couldn't load the editor config: ${err.message}`, true);
-  }
-  const config = app.config;
-
-  // Robots from the config (in order), then anything asked for in the link.
+  // Those (in order), then anything asked for in the link.
   const params = new URLSearchParams(location.search);
-  await Promise.all((config.robots || []).map((r) => robots.add(r, { activate: false, save: false })));
+  if (!state.notLoaded) {
+    await app.keeping.start(config);
+    if (robots.byId(settings.activeRobot)) robots.setActive(settings.activeRobot);
+    if (!HOSTED) cleanUploads(new Set(config.robots.map((r) => r.files)));
+  }
   await adding.openFromLink(params);
-  if (!config.initialized && !robots.entries.length) {
+  if (!state.notLoaded && !config.initialized && !robots.entries.length) {
     // First run: carry over the robot from the single-robot version, or start with a sample.
-    const legacy = localStorage.getItem(STORE.legacyUrdf);
+    const legacy = storage.getItem(STORE.legacyUrdf);
     await robots.add({ text: legacy?.trim() ? legacy : SAMPLES[0].text, label: legacy?.trim() ? 'from the editor' : `sample · ${SAMPLES[0].title}` }, { save: false });
   }
 
   state.booted = true;
   if (!robots.active && robots.entries.length) robots.setActive(robots.entries[0].id);
   model.booted();
+  rememberActive();
   // From the viewer's Edit URDF: the part that was double-clicked.
   if (params.get('joint')) model.reveal('joint', params.get('joint'));
   else if (params.get('link')) model.reveal('link', params.get('link'));
@@ -257,7 +264,7 @@ async function boot() {
     viewer.updateGround();
     viewer.frame(true);
   });
-  if (!config.initialized || params.get('path')) scheduleConfigSave();
+  app.keeping.schedule();
 }
 
 boot();

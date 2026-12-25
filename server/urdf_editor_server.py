@@ -33,6 +33,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -51,6 +52,7 @@ ROBOT_RE = re.compile(rb"<robot[\s>/]")
 
 DEFAULT_CONFIG = {
     "version": VERSION,
+    "rev": 0,
     "robots": [],
     "packagePaths": [],
 }
@@ -75,6 +77,8 @@ class ApiError(Exception):
 # --------------------------------------------------------------------------------------
 
 class ConfigStore:
+    """The open robots. Each has a "rev", the store's number when it last changed, and "by", the page that changed it."""
+
     def __init__(self, path: Path):
         self.path = path
         self.lock = threading.Lock()
@@ -82,24 +86,48 @@ class ConfigStore:
         if path.is_file():
             try:
                 loaded = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    self.data.update(loaded)
-            except (OSError, json.JSONDecodeError) as exc:
-                print(f"! could not read config {path}: {exc}; starting empty", file=sys.stderr)
+                if not isinstance(loaded, dict) or not isinstance(loaded.get("robots", []), list):
+                    raise ValueError("not an object with a robots list")
+                self.data.update(loaded)
+            except ValueError as exc:
+                aside = path.with_name(f"{path.name}.damaged-{int(time.time())}")
+                os.replace(path, aside)
+                print(f"! could not read config {path}: {exc}; starting empty, and kept it as {aside}", file=sys.stderr)
+        self.data["robots"] = [{"id": uuid.uuid4().hex[:8], "rev": 0, **r} for r in self.data["robots"] if isinstance(r, dict)]
 
-    def get(self):
+    def get(self, known=None):
+        """Everything, or only the number if that's `known` already."""
         with self.lock:
+            if known == str(self.data["rev"]):
+                return {"rev": self.data["rev"]}
             return json.loads(json.dumps(self.data))
 
-    def put(self, data):
-        if not isinstance(data, dict) or not isinstance(data.get("robots", []), list):
-            raise ApiError(400, "config must be an object with a robots list")
+    def update(self, changes):
+        """{changed: [robots], removed: [ids]}. A robot that another page changed since stays as it is: a conflict."""
+        if isinstance(changes, dict) and "robots" in changes:
+            raise ApiError(409, "the editor was updated: reload the page")
+        changed, removed = (changes.get(k, []) if isinstance(changes, dict) else None for k in ("changed", "removed"))
+        if not isinstance(changed, list) or not isinstance(removed, list) or not all(
+                isinstance(r, dict) and isinstance(r.get("id"), str) and isinstance(r.get("path", ""), str) for r in changed):
+            raise ApiError(400, "expected {changed: [robots with an id], removed: [ids]}")
+
+        def work(r):
+            return [r.get(k) for k in ("path", "text", "draft")]
+
         with self.lock:
-            merged = json.loads(json.dumps(DEFAULT_CONFIG))
-            merged.update(data)
-            merged["version"] = VERSION
-            self.data = merged
-            atomic_write(self.path, json.dumps(merged, indent=2).encode("utf-8"))
+            rev = self.data["rev"] + 1
+            robots = {r["id"]: r for r in self.data["robots"] if r["id"] not in removed}
+            conflicts = []
+            for r in changed:
+                now = robots.get(r["id"])
+                if now and now["rev"] != r.get("rev") and now.get("by") != r.get("by") and work(now) != work(r):
+                    conflicts.append(r["id"])
+                else:
+                    robots[r["id"]] = {**r, "rev": rev}
+            data = {**self.data, "version": VERSION, "initialized": True, "rev": rev, "robots": list(robots.values())}
+            atomic_write(self.path, json.dumps(data, indent=2).encode("utf-8"))
+            self.data = data
+            return {"rev": rev, "conflicts": conflicts}
 
     def robot_paths(self):
         with self.lock:
@@ -120,6 +148,8 @@ def atomic_write(path: Path, data: bytes):
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
+            f.flush()
+            os.fsync(f.fileno())  # a power cut can't leave it empty
         if path.exists():
             shutil.copymode(path, tmp)
         os.replace(tmp, path)
@@ -178,7 +208,11 @@ def read_urdf(p: Path):
     raw = p.read_bytes()
     if not ROBOT_RE.search(raw):
         raise ApiError(422, "this file doesn't contain a <robot> element, so it isn't a URDF")
-    return raw.decode("utf-8", "replace"), mtime, False
+    try:
+        return raw.decode("utf-8"), mtime, False
+    except UnicodeDecodeError:
+        raise ApiError(422, "this file isn't UTF-8 text, so saving it would damage it. Convert it first: "
+                            "iconv -f latin1 -t utf-8 old.urdf > new.urdf")
 
 
 def package_root(start: Path):
@@ -215,18 +249,23 @@ _pkg_cache = {}
 _pkg_lock = threading.Lock()
 
 
+def is_shared(d: Path) -> bool:
+    """The home folder, and what it's in: never a robot's own."""
+    return d in (Path.home(), *Path.home().parents)
+
+
 def find_package(name: str, urdf: Path, extra):
     """Locate a ROS package directory by name, the way package:// URIs expect."""
     if not name or "/" in name or name in (".", ".."):
         return None
     # The URDF usually lives inside the package it refers to.
     for d in (urdf.parent, *urdf.parent.parents):
-        if d.name == name:
+        if d.name == name and not is_shared(d):
             return d
     roots = search_roots(urdf, extra)
     key = (name, tuple(roots))
     with _pkg_lock:
-        if key in _pkg_cache and (_pkg_cache[key] is None or _pkg_cache[key].is_dir()):
+        if key in _pkg_cache and _pkg_cache[key].is_dir():
             return _pkg_cache[key]
     found = None
     for root in roots:
@@ -239,8 +278,9 @@ def find_package(name: str, urdf: Path, extra):
                 break
         if found:
             break
-    with _pkg_lock:
-        _pkg_cache[key] = found
+    if found:  # one that's missing may still be added
+        with _pkg_lock:
+            _pkg_cache[key] = found
     return found
 
 
@@ -274,7 +314,7 @@ def resolve_asset(urdf: Path, kind: str, rest: str, extra):
         # No package.xml: allow the URDF's folder and its parent (urdf/ + meshes/ side by
         # side), but never widen that to the whole home directory or filesystem.
         up = urdf.parent.parent
-        own = urdf.parent if up in (Path("/"), Path.home(), Path.home().parent) else up
+        own = urdf.parent if is_shared(up) else up
     allowed.append(own)
     allowed.extend(p.resolve() for p in extra if p.exists())
 
@@ -366,6 +406,7 @@ class Handler(SimpleHTTPRequestHandler):
     def read_body(self):
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_BODY_BYTES:
+            self.close_connection = True  # it isn't read, and it isn't the next request
             raise ApiError(413, "request body too large")
         return self.rfile.read(length) if length else b""
 
@@ -393,11 +434,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.api("PUT", path)
         self.send_error_json(405, "method not allowed")
 
-    def do_POST(self):
-        self.do_PUT()
-
     def api(self, method, path):
         try:
+            self.body = self.read_body()  # always, or what's refused is taken for the next request
             if method == "GET" and path == "/api/info":
                 return self.send_json({
                     "server": "dot-urdf-editor",
@@ -410,14 +449,13 @@ class Handler(SimpleHTTPRequestHandler):
                 })
             if path == "/api/config":
                 if method == "GET":
-                    return self.send_json(self.config.get())
+                    return self.send_json(self.config.get(self.query().get("rev")))
                 self.require_writable()
                 try:
-                    data = json.loads(self.read_body() or b"{}")
+                    data = json.loads(self.body or b"{}")
                 except json.JSONDecodeError as exc:
                     raise ApiError(400, f"invalid JSON: {exc}")
-                self.config.put(data)
-                return self.send_json({"ok": True})
+                return self.send_json(self.config.update(data))
             if path == "/api/urdf":
                 q = self.query()
                 if method == "PUT" and q.get("new"):
@@ -454,9 +492,11 @@ class Handler(SimpleHTTPRequestHandler):
             raise ApiError(400, "xacro files can't be saved from the editor (it shows the expanded URDF)")
         if not looks_like_urdf(p):
             raise ApiError(403, "the file on disk doesn't look like a URDF; refusing to overwrite it")
-        body = self.read_body()
+        body = self.body
         if not ROBOT_RE.search(body):
             raise ApiError(400, "the new text has no <robot> element")
+        if b"\r\n" in p.read_bytes():  # the editor only has \n
+            body = body.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         atomic_write(p, body)
         self.send_json({"ok": True, "mtime": p.stat().st_mtime})
 
@@ -472,7 +512,7 @@ class Handler(SimpleHTTPRequestHandler):
         allowed = [Path.home(), *self.config.package_paths(), *(Path(r).parent for r in self.config.robot_paths())]
         if not any(p.is_relative_to(a.resolve()) for a in allowed):
             raise ApiError(403, f"{p.parent} is outside the home folder and the folders of the open robots")
-        body = self.read_body()
+        body = self.body
         if not ROBOT_RE.search(body):
             raise ApiError(400, "the text has no <robot> element")
         p.parent.mkdir(parents=True, exist_ok=True)
