@@ -241,13 +241,16 @@
 #measureResult dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-variant-numeric: tabular-nums; }
 #measureResult dt { font-weight: 700; color: var(--ink-2); }
 #measureResult dd { margin: 0; text-align: right; }
-#measureResult p, #massNote { margin: 6px 0; font-size: 12px; color: var(--ink-2); }
+#measureResult p, #massNote, #inertiaNote { margin: 6px 0; font-size: 12px; color: var(--ink-2); }
 .axis-x { color: #d63333 !important; } .axis-y { color: #2a9d4a !important; } .axis-z { color: #2f6fd0 !important; }
 .label3d--measure span { background: #a21caf; color: #fff; font-variant-numeric: tabular-nums; }
 .label3d--measure-x span { background: #d63333; } .label3d--measure-y span { background: #1f7a39; } .label3d--measure-z span { background: #2f6fd0; }
 .label3d--mass span { background: #0b3c6f; color: #fff; transform: translateY(-16px); }
 .label3d--mass-missing span { background: #c42a22; } .label3d--mass-light span, .label3d--mass-heavy span { background: #8a6200; }
 
+.mass-list em { display: block; font-size: 11px; font-style: normal; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+#inertiaList { max-height: 210px; overflow: auto; scrollbar-width: thin; }
+#inertiaList b { font-size: 11px; font-weight: 400; }
 .has-problems #massNote { color: var(--red); font-weight: 700; }
 .mass-list { display: flex; flex-direction: column; margin: 0 -6px; }
 .mass-list button { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 8px; background: none; padding: 5px 8px 3px; text-align: left; }
@@ -331,3 +334,9 @@ select.in-part-color { box-shadow: inset 5px 0 var(--part); }
 
 /* Between a joint's soft and hard limits. */
 .joint-row.soft .joint-value { color: var(--amber); font-weight: 700; }
+
+/* A continuous joint's thumb on its way back to the other end (roll.js). */
+.roll-ghost {
+  position: fixed; z-index: 40; width: 16px; height: 16px; border-radius: 50%; pointer-events: none;
+  background: var(--red); border: 2px solid var(--white); box-shadow: 0 0 0 1px var(--red);
+}

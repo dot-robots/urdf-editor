@@ -2,6 +2,7 @@
 // at the origin, so what you see is the file.
 import { MOVABLE_TYPES } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
+import { describeCollisions } from '../app/tooltip.js';
 import { download, isXacro, packUpload } from '../app/files.js';
 import { STORE } from '../app/settings.js';
 import { HOSTED, tabStorage } from '../app/storage.js';
@@ -10,9 +11,10 @@ import { setupCollisions } from './collisions.js';
 import { createEditor } from './editor.js';
 import { JointPanel, sliderRange } from './joints.js';
 import { homeEdits } from './home.js';
-import { setupMasses } from './masses.js';
+import { setupInertias, setupMasses } from './masses.js';
 import { setupMaterials } from './materials.js';
 import { ParamsPanel } from './params.js';
+import { PoseHistory } from './poses.js';
 import { setupTools } from './tools.js';
 import { TfTree } from './tree.js';
 
@@ -35,6 +37,10 @@ export function createModel(app) {
       panel.setHot(name);
     },
     onReveal: (name) => reveal('joint', name),
+    onCollisions(j, hits, x, y) {
+      if (hits) app.tooltip.show(describeCollisions(j, hits, settings.degrees), x, y);
+      else app.tooltip.hide();
+    },
   });
   let panelSignature = null;
 
@@ -79,9 +85,44 @@ export function createModel(app) {
     toast(joint ? `${link} is on ${parent} now.` : `${link} is on ${parent} now, with a new fixed joint.`);
   }
 
+  const poseStep = (what, e = robots.active) => e?.view && e.poses?.next(what, editor.undoDepth(), e.remembered);
+  function takePose(what) {
+    const e = robots.active;
+    e.remembered = new Map(e.poses.take(what, e.remembered));
+    robots.applyValues(e);
+    jointsMoved();
+  }
+  const stepsOff = (what, off) => stepButtons(what).forEach((b) => (b.disabled = off));
+  function updateSteps() {
+    const code = robots.active && !robots.active.readOnly;
+    stepsOff('undo', !poseStep('undo') && !(code && editor.undoDepth()));
+    stepsOff('redo', !poseStep('redo') && !(code && editor.canRedo()));
+  }
+  /** Before joints move, so that can be undone. */
+  function moving(e) {
+    (e.poses ??= new PoseHistory()).moving(e.remembered, editor.undoDepth());
+  }
+  function jointsMoved() {
+    robots.emit('save');
+    panel.refresh();
+    updateSteps();
+    if (state.hover) app.showTooltip();
+  }
+
+  let stepping = false; // the code is changing because of undo or redo
+  function stepCode(what) {
+    if (robots.active?.readOnly) return;
+    stepping = true;
+    if (editor[what]()) flushParse();
+    stepping = false;
+  }
+  /** Undo or redo the last thing done: a moved joint or a change in the code. */
   function step(what) {
-    if (robots.active?.readOnly || !editor[what]()) return;
     flushParse();
+    const pose = poseStep(what);
+    if (pose) takePose(what);
+    if (!pose || (what === 'redo' && pose.withCode)) stepCode(what);
+    if (!pose && what === 'undo' && poseStep(what)?.withCode) takePose(what);
   }
   // On both the Edit and the TF tree tab.
   const stepButtons = (what) => document.querySelectorAll(`[data-step="${what}"]`);
@@ -103,18 +144,17 @@ export function createModel(app) {
     params.show(robots.active, colors);
     materials.render();
     masses.render();
+    inertias.render();
     tree.build(view?.model, colors);
     editor.setPartColors(colors);
   }
 
   function setJoint(e, name, value) {
     if (!e?.view || !settings.manual) return;
-    const v = e.view.setValue(name, value);
-    e.remembered.set(name, v);
+    if (e === robots.active) moving(e);
+    e.remembered.set(name, e.view.setValue(name, value));
     collisions.moved(name);
-    robots.emit('save');
-    if (e === robots.active) panel.refresh();
-    if (state.hover) app.showTooltip();
+    jointsMoved();
   }
 
   function jointSignature(e) {
@@ -167,6 +207,7 @@ export function createModel(app) {
       settings.respectLimits = respect.checked;
       robots.setRespectLimits(respect.checked);
       robots.emit('save');
+      collisions.check.refresh();
       syncPanel(true);
       if (state.hover) app.showTooltip();
       saveSettings();
@@ -199,10 +240,9 @@ export function createModel(app) {
     const eachIndependent = (fn) => {
       const e = robots.active;
       if (!e?.view) return;
+      moving(e);
       for (const name of e.view.values.keys()) fn(e, name, e.view.joints.get(name).data);
-      robots.emit('save');
-      panel.refresh();
-      if (state.hover) app.showTooltip();
+      jointsMoved();
     };
     $('zeroBtn').addEventListener('click', () => eachIndependent((e, name) => e.remembered.set(name, e.view.setValue(name, 0))));
     $('randomBtn').addEventListener('click', () =>
@@ -224,6 +264,7 @@ export function createModel(app) {
       const e = robots.active;
       if (!e) return;
       pendingParse = { e, text };
+      if (!stepping && e.poses) e.poses.redo = []; // what was undone is no longer next
       clearTimeout(parseTimer);
       parseTimer = setTimeout(flushParse, 220);
       // Dirty state shows immediately, not after the debounce.
@@ -291,10 +332,12 @@ export function createModel(app) {
     const shifts = new Map(names.map((n) => [n, e.view.getValue(n)]).filter(([, v]) => Math.abs(v) > 1e-9));
     if (!shifts.size) return toast(names.length > 1 ? 'Every joint is at 0 already. Move them to the new home position first.' : `${names[0]} is at 0 already. Move it first.`);
     const before = new Map(e.remembered);
+    const depth = editor.undoDepth();
     const edits = homeEdits(e.model, shifts, (n) => e.view.originNow(n));
     for (const n of shifts.keys()) e.remembered.set(n, 0); // so it looks the same after
     const done = applyEdits(edits, `${shifts.size > 1 ? `${shifts.size} joints are` : `${[...shifts.keys()][0]} is`} at 0 here now, and the limits moved along. A real robot's motors need the same new zero.`);
-    if (!done) e.remembered = before;
+    if (done) (e.poses ??= new PoseHistory()).moving(before, depth, true);
+    else e.remembered = before;
     syncPanel(true);
   }
 
@@ -312,15 +355,13 @@ export function createModel(app) {
       }
     },
   });
-  const masses = setupMasses({
-    robots,
-    settings,
-    onPick(link) {
-      app.setTab('edit');
-      params.follow({ kind: 'link', name: link });
-      reveal('link', link);
-    },
-  });
+  const editPart = (link) => {
+    app.setTab('edit');
+    params.follow({ kind: 'link', name: link });
+    reveal('link', link);
+  };
+  const masses = setupMasses({ robots, settings, onPick: editPart });
+  const inertias = setupInertias({ robots, settings, onPick: editPart });
   const tools = setupTools({
     viewer,
     robots,
@@ -329,12 +370,12 @@ export function createModel(app) {
     onHome: homeAll,
     onJoints(values) {
       const e = robots.active;
+      moving(e);
       for (const [name, v] of values) {
         e.remembered.set(name, e.view.setValue(name, v));
         collisions.moved(name);
       }
-      robots.emit('save');
-      panel.refresh();
+      jointsMoved();
     },
   });
 
@@ -447,9 +488,7 @@ export function createModel(app) {
       banner.innerHTML = `<span>This is your copy of the ${esc(sampleOf(e).title)} example, with changes. ${HOSTED ? 'Nothing is kept on this website: download it before you reload or close the page.' : 'The example itself stays as it was.'}</span><button class="btn small" data-banner="reset">Back to the example</button>`;
     } else banner.hidden = true;
 
-    const stepsOff = (what, off) => stepButtons(what).forEach((b) => (b.disabled = off));
-    stepsOff('undo', !e || e.readOnly || !editor.canUndo());
-    stepsOff('redo', !e || e.readOnly || !editor.canRedo());
+    updateSteps();
     stepsOff('reset', !e || e.readOnly || e.loading || !!e.loadError || textOf(e) === originalOf(e));
 
     updateStatus();
@@ -594,6 +633,7 @@ export function createModel(app) {
     robots,
     settings,
     saveSettings,
+    onRanges: (ranges) => panel.setCollisions(ranges),
     onSetLimit(joint, side, value) {
       const e = robots.active;
       if (e.readOnly) return toast("This file is read-only here, so its limits can't be changed.", true);
@@ -739,14 +779,16 @@ export function createModel(app) {
     $('collapseEditor').addEventListener('click', () => setCollapsed(true));
     $('expandEditor').addEventListener('click', () => setCollapsed(false));
 
+    // Undo from anywhere, also in the code: it's one history. Other text fields have their own.
     window.addEventListener('keydown', (e) => {
-      // Undo from anywhere: the code and text fields have their own.
       const key = (e.ctrlKey || e.metaKey) && !e.altKey ? e.key.toLowerCase() : '';
-      const typing = e.target.closest?.('.cm-editor, input:not([type=range], [type=checkbox]), textarea, dialog');
-      if ((key === 'z' || key === 'y') && !typing) {
-        e.preventDefault();
-        step(key === 'y' || e.shiftKey ? 'redo' : 'undo');
-      }
+      if ((key !== 'z' && key !== 'y') || e.target.closest?.('input:not([type=range], [type=checkbox]), textarea, dialog')) return;
+      const what = key === 'y' || e.shiftKey ? 'redo' : 'undo';
+      e.preventDefault();
+      e.stopPropagation();
+      step(what);
+    }, true);
+    window.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         const a = robots.active;
@@ -779,6 +821,7 @@ export function createModel(app) {
     updateFooter();
     applyEditorTarget();
     masses.render();
+    inertias.render();
   });
   robots.addEventListener('adopted', (ev) => {
     syncEditorText(ev.detail);

@@ -116,11 +116,13 @@
                 <label class="toggle"><input type="checkbox" id="showNames" /><span class="switch"></span><span class="toggle-text">Names<small>3D labels</small></span></label>
                 <label class="toggle"><input type="checkbox" id="showConnections" /><span class="switch"></span><span class="toggle-text">Connections<small>lines between frames</small></span></label>
                 <label class="toggle"><input type="checkbox" id="showPartColors" /><span class="switch"></span><span class="toggle-text">Part colours<small>matched in the code</small></span></label>
-                <label class="toggle"><input type="checkbox" id="checkCollisions" /><span class="switch"></span><span class="toggle-text">Check collisions<small>parts that overlap</small></span></label>
+                <label class="toggle"><input type="checkbox" id="checkCollisions" /><span class="switch"></span><span class="toggle-text">Check collisions<small>also marked on the sliders</small></span></label>
                 <label class="toggle"><input type="checkbox" id="showMasses" /><span class="switch"></span><span class="toggle-text">Masses<small>find missing or odd ones</small></span></label>
+                <label class="toggle"><input type="checkbox" id="showInertias" /><span class="switch"></span><span class="toggle-text">Inertia<small>as boxes, and odd ones</small></span></label>
                 <label class="toggle"><input type="checkbox" id="showGrid" /><span class="switch"></span><span class="toggle-text">Grid<small>ground plane</small></span></label>
                 <label class="toggle"><input type="checkbox" id="showWorld" /><span class="switch"></span><span class="toggle-text">World frame<small>axes at the origin</small></span></label>
                 <label class="toggle"><input type="checkbox" id="showViewAxes" /><span class="switch"></span><span class="toggle-text">View axes<small>in the corner, drag to move</small></span></label>
+                <label class="toggle"><input type="checkbox" id="showPerspective" /><span class="switch"></span><span class="toggle-text">Perspective<small>off: same size near and far</small></span></label>
               </div>
               <div class="range-field">
                 <div class="range-head"><span>Mesh opacity</span><output id="opacityOut"></output></div>
@@ -195,6 +197,11 @@
           <strong id="massTotal"></strong>
           <p id="massNote" role="status"></p>
           <div class="mass-list" id="massList"></div>
+        </div>
+        <div class="collision-card" id="inertiaCard" hidden>
+          <strong>Inertia</strong>
+          <p id="inertiaNote" role="status"></p>
+          <div class="mass-list" id="inertiaList"></div>
         </div>
         <div class="collision-card" id="collisionCard" hidden>
           <strong id="collisionCount" role="status"></strong>
@@ -282,7 +289,7 @@
         <section class="tab-page" data-page="edit">
           <div class="tf-tools">
             <select id="paramsPart" aria-label="Part to edit"></select>
-            <button type="button" class="btn small" data-step="undo" title="Undo the last change to the URDF (Ctrl+Z)" disabled>Undo</button>
+            <button type="button" class="btn small" data-step="undo" title="Undo the last change to the URDF or move of a joint (Ctrl+Z)" disabled>Undo</button>
             <button type="button" class="btn small" data-step="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
             <button type="button" class="btn small" data-step="reset" title="Back to the URDF as it was opened or last saved. You can undo this." disabled>Reset</button>
           </div>
@@ -293,7 +300,7 @@
         <section class="tab-page" data-page="tree">
           <div class="tf-tools">
             <span>Drag a link onto another to attach it there, or left to move it out.</span>
-            <button type="button" class="btn small" id="undoBtn" data-step="undo" title="Undo the last change to the URDF (Ctrl+Z)" disabled>Undo</button>
+            <button type="button" class="btn small" id="undoBtn" data-step="undo" title="Undo the last change to the URDF or move of a joint (Ctrl+Z)" disabled>Undo</button>
             <button type="button" class="btn small" id="redoBtn" data-step="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
             <button type="button" class="btn small" id="resetBtn" data-step="reset" title="Back to the URDF as it was opened or last saved. You can undo this." disabled>Reset</button>
           </div>
@@ -305,7 +312,7 @@
           <div class="tf-tools">
             <button type="button" class="btn small" id="addMaterial">Add</button>
             <div class="spacer"></div>
-            <button type="button" class="btn small" data-step="undo" title="Undo the last change to the URDF (Ctrl+Z)" disabled>Undo</button>
+            <button type="button" class="btn small" data-step="undo" title="Undo the last change to the URDF or move of a joint (Ctrl+Z)" disabled>Undo</button>
             <button type="button" class="btn small" data-step="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
             <button type="button" class="btn small" data-step="reset" title="Back to the URDF as it was opened or last saved. You can undo this." disabled>Reset</button>
           </div>

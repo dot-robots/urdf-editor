@@ -8,6 +8,7 @@ const DEFAULTS = {
   display: { ...DEFAULT_DISPLAY },
   navigation: 'default', // whose mouse controls (NAVIGATION in 3dview)
   grid: true,
+  perspective: true,
   originAxes: false, // the world frame, at its origin
   viewAxes: true, // the world's directions, in a corner
   viewAxesAt: [1, 1], // where: see setViewAxes in 3dview

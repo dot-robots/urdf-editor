@@ -64,8 +64,18 @@ Over the 3D view:
 - **Section:** cuts through the robot across X, Y or Z. Click a face to put the plane on it,
   at any angle, and drag the plane: it snaps to the parts' frames. What's cut is filled in.
 - **View:** what's drawn. **Masses** colours parts by weight, and points out the ones without a mass or
-  with one that doesn't fit their size (under 50 or over 12,000 kg/m³). **World frame** shows the origin;
+  with one that doesn't fit their size (under 50 or over 12,000 kg/m³). **Inertia**
+  draws a box for each part that is as heavy and as hard to turn: it should be about as big as the part.
+  It points out inertias that are missing, impossible or far off. **Check collisions** also marks in red on
+  the joints' sliders where parts would collide, with the other joints as they are; point at it to see which.
+  **Perspective** can be switched off. **World frame** shows the origin;
   **View axes** shows the world's directions in a corner, and can be dragged anywhere.
+
+**Sliders:** move the pointer onto one and scroll to move it (Shift: fine). One that only passes under the
+pointer while you scroll the page stays as it is. A continuous joint rolls over: hold it past the end and it
+keeps turning.
+
+**Big robots:** when drawing is slow, detailed meshes are drawn simpler while something moves.
 
 **Mouse** (bottom left): the mouse controls of FreeCAD, Onshape, Fusion 360 or SolidWorks instead.
 
@@ -77,6 +87,7 @@ to light it up in 3D, click it to jump to its definition. Drag one onto another 
 or to the left to move it out a level at a time, with everything that hangs from it: that changes the joint's `<parent>`, and its `<origin>` so the
 part stays where it is when all joints are at 0. **Undo** and **Redo** (`Ctrl+Z`, `Ctrl+Shift+Z`) go
 through every change to the URDF, typed or dragged, also after the page is reloaded.
+Moved joints are undone the same way, but not after a reload.
 **Reset** goes back to the URDF as it was opened (or the saved file), and can be undone too.
 
 ## Running it on the robot (Raspberry Pi)

@@ -1,8 +1,10 @@
 import { MOVABLE_TYPES, jointLimits, softLimits } from '../../vendor/3dview/engine.js';
 import { esc } from '../app/dom.js';
 import { pulledTo, resisted } from './resist.js';
+import { rollGhost, rolled, spinRate, wrapped } from './roll.js';
 
 const TAU = Math.PI * 2;
+const THUMB = 16; // px, in base.css
 const TYPE_SHORT = { revolute: 'rev', continuous: 'cont', prismatic: 'prism', floating: 'float', planar: 'planar' };
 
 /** Slider range for a joint: its limits when respected, otherwise room to go past them. */
@@ -16,7 +18,7 @@ export function sliderRange(j, respect) {
     return [lo - span * 0.5, hi + span * 0.5];
   }
   if (lim && respect) return [lim.lower, lim.upper];
-  if (j.type === 'continuous' && respect) return [-Math.PI, Math.PI];
+  if (j.type === 'continuous') return [-Math.PI, Math.PI];
   return [Math.min(-TAU, lim?.lower ?? 0), Math.max(TAU, lim?.upper ?? 0)];
 }
 
@@ -38,12 +40,26 @@ export function safetyText(j, degrees) {
   return [soft && `soft limits ${show(soft.lower)} … ${show(soft.upper)}`, `k_position ${j.safety.kPosition}`, `k_velocity ${j.safety.kVelocity ?? 'missing'}`].filter(Boolean).join(' · ');
 }
 
+/** Where the middle of the thumb is on the track for a value, in CSS. */
+function placeOn(lo, hi, v) {
+  const f = (v - lo) / (hi - lo);
+  return f <= 0 ? '0%' : f >= 1 ? '100%' : `calc(${THUMB / 2}px + (100% - ${THUMB}px) * ${f.toFixed(5)})`;
+}
+
+/** Red where parts collide, to go over the track. hits: [{ from, to }] */
+function collisionColors(lo, hi, hits) {
+  return hits.map(({ from, to }) => {
+    const [a, b] = [placeOn(lo, hi, from), placeOn(lo, hi, to)];
+    return `linear-gradient(to right, transparent ${a}, var(--red) ${a} max(${b}, ${a} + 3px), transparent 0)`;
+  });
+}
+
 /** The slider's track: amber between the soft and hard limits, reddish outside the hard ones. Null if it's all the same. */
 function trackColors(j, lo, hi, showSoft) {
   const lim = jointLimits(j);
   const soft = showSoft ? softLimits(j) : null;
   if (!(hi > lo) || !(lim || soft)) return null;
-  const at = (v) => `${Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100))}%`;
+  const at = (v) => placeOn(lo, hi, v);
   const [a, d] = lim ? [lim.lower, lim.upper] : [lo, hi];
   const [b, c] = soft ? [Math.max(a, soft.lower), Math.min(d, soft.upper)] : [a, d];
   if (a <= lo && d >= hi && b <= lo && c >= hi) return null;
@@ -51,15 +67,16 @@ function trackColors(j, lo, hi, showSoft) {
   return `linear-gradient(to right, ${out} 0 ${at(a)}, var(--amber) ${at(a)} ${at(b)}, #c9c9c9 ${at(b)} ${at(c)}, var(--amber) ${at(c)} ${at(d)}, ${out} ${at(d)} 100%)`;
 }
 
-const THUMB = 16; // px, in base.css
-
 export class JointPanel {
-  constructor(listEl, countEl, { onInput, onHover, onReveal }) {
+  /** onCollisions(joint, hits, x, y): the pointer is where parts collide on its slider; hits is null when it no longer is. */
+  constructor(listEl, countEl, { onInput, onHover, onReveal, onCollisions }) {
     this.listEl = listEl;
     this.countEl = countEl;
     this.onInput = onInput;
     this.onHover = onHover;
     this.onReveal = onReveal;
+    this.onCollisions = onCollisions;
+    this.collisions = new Map(); // joint name -> [{ a, b, from, to }]: see CollisionCheck in 3dview
     this.rows = new Map();
     this.robot = null;
     this.settings = { respectLimits: true, degrees: true, manual: true, resistSoft: true, filter: '' };
@@ -68,7 +85,8 @@ export class JointPanel {
     window.addEventListener('pointermove', (e) => {
       if (!this.pull) return;
       this.pull.x = e.clientX;
-      if (this.pull.moved) this.pullSlider(); // past the end of the track the slider itself says nothing
+      if (this.pull.roll) this.spin();
+      else if (this.pull.moved) this.pullSlider(); // past the end of the track the slider itself says nothing
     });
     for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => (this.pull = null));
   }
@@ -80,13 +98,36 @@ export class JointPanel {
     for (const name of this.rows.keys()) this.updateRow(name, true);
   }
 
-  startPull(e, j, slider) {
-    const soft = softLimits(j);
-    this.pull = null;
-    if (!this.settings.resistSoft || !soft || slider.disabled) return;
+  setCollisions(ranges) {
+    this.collisions = ranges;
+    for (const name of this.rows.keys()) this.updateRow(name, true);
+  }
+
+  /** What collides where the pointer is on the slider, or where it's being dragged to. */
+  pointAt(e, j, slider) {
     const [lo, hi] = sliderRange(j, this.settings.respectLimits);
     const box = slider.getBoundingClientRect();
     const perPx = (hi - lo) / (box.width - THUMB);
+    const at = e.buttons ? Number(slider.value) : lo + (e.clientX - box.left - THUMB / 2) * perPx;
+    const hits = (this.collisions.get(j.name) || []).filter(({ from, to }) => at > from - 4 * perPx && at < to + 4 * perPx);
+    this.onCollisions(j, hits.length ? hits : null, e.clientX, e.clientY);
+  }
+
+  startPull(e, j, slider) {
+    const soft = softLimits(j);
+    this.pull = null;
+    const continuous = j.type === 'continuous';
+    if ((!continuous && (!this.settings.resistSoft || !soft)) || slider.disabled) return;
+    const [lo, hi] = sliderRange(j, this.settings.respectLimits);
+    const box = slider.getBoundingClientRect();
+    const perPx = (hi - lo) / (box.width - THUMB);
+    if (continuous) {
+      const value = this.robot.getValue(j.name);
+      const at = lo + (e.clientX - box.left - THUMB / 2) * perPx;
+      const off = wrapped(at - value); // a click beside the thumb goes there, the short way
+      this.pull = { name: j.name, slider, x: e.clientX, lastX: e.clientX, left: box.left, right: box.right, perPx, roll: true, value: Math.abs(off) < THUMB * 0.6 * perPx ? value : value + off };
+      return;
+    }
     const p = { name: j.name, slider, x: e.clientX, zone: { lo, hi, soft, extra: 60 * perPx }, at: (x) => lo + (x - box.left - THUMB / 2) * perPx, offset: 0 };
     // Taking hold of the thumb doesn't move it, also when it's past a soft limit already.
     const value = Number(slider.value);
@@ -94,7 +135,33 @@ export class JointPanel {
     this.pull = p;
   }
 
+  /** A continuous joint goes on past the end of its slider, and keeps turning while the pointer is held there. */
+  rollSlider(turned = 0) {
+    const p = this.pull;
+    const x = Math.min(p.right, Math.max(p.left, p.x));
+    p.value += (x - p.lastX) * p.perPx + turned;
+    p.lastX = x;
+    this.onInput(p.name, p.value);
+  }
+
+  spin() {
+    const p = this.pull;
+    this.rollSlider();
+    if (p.spinning || !spinRate(p)) return;
+    p.spinning = true;
+    let last = performance.now();
+    const turn = (now) => {
+      p.spinning = this.pull === p && !!spinRate(p);
+      if (!p.spinning) return;
+      this.rollSlider((spinRate(p) * Math.max(0, now - last)) / 1000);
+      last = now;
+      requestAnimationFrame(turn);
+    };
+    requestAnimationFrame(turn);
+  }
+
   pullSlider() {
+    if (this.pull.roll) return this.rollSlider();
     const { name, slider, x, at, offset, zone } = this.pull;
     const value = resisted(at(x) + offset, zone);
     slider.value = value;
@@ -147,10 +214,29 @@ export class JointPanel {
 
       if (slider && controllable) {
         slider.addEventListener('pointerdown', (e) => this.startPull(e, j, slider));
+        slider.addEventListener('pointermove', (e) => this.pointAt(e, j, slider));
+        for (const type of ['pointerleave', 'pointercancel']) slider.addEventListener(type, () => this.onCollisions(j, null));
         slider.addEventListener('input', () => {
           if (this.pull?.slider !== slider) return this.onInput(j.name, Number(slider.value)); // the keyboard isn't resisted
           this.pull.moved = true;
           this.pullSlider();
+        });
+      }
+      if (slider && controllable) {
+        // The same steps as scrolling over the joint in 3D.
+        slider.addEventListener('slide', (e) => {
+          e.preventDefault();
+          const step = j.type === 'prismatic' ? (slider.max - slider.min) / 50 : Math.PI / 90;
+          this.onInput(j.name, this.robot.getValue(j.name) + e.detail * step);
+          this.onCollisions(j, null);
+        });
+      }
+      if (slider && controllable && j.type === 'continuous') {
+        slider.addEventListener('keydown', (e) => {
+          const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+          if (!way) return;
+          e.preventDefault(); // it would stop at the end
+          this.onInput(j.name, this.robot.getValue(j.name) + (way * Math.PI) / 90);
         });
       }
       if (controllable) {
@@ -198,7 +284,10 @@ export class JointPanel {
     const { manual } = this.settings;
     const raw = this.robot.getValue(name);
     // Continuous joints (wheels) can spin forever: show the angle within ±180°.
-    const v = j.type === 'continuous' ? Math.atan2(Math.sin(raw), Math.cos(raw)) : raw;
+    const v = j.type === 'continuous' ? wrapped(raw) : raw;
+    const way = j.type === 'continuous' && slider ? rolled(r.raw, raw) : 0;
+    if (way) rollGhost(slider, way, THUMB);
+    r.raw = raw;
     const out = this.robot.isOutOfLimits(name);
     row.classList.toggle('out', out);
     row.classList.toggle('soft', this.robot.isPastSoftLimits(name));
@@ -221,17 +310,19 @@ export class JointPanel {
         slider.disabled = !manual || !r.controllable || hi - lo < 1e-12;
         r.span = hi - lo;
         const lim = jointLimits(j);
-        const track = trackColors(j, lo, hi, this.robot.display.softLimits);
+        const hits = this.collisions.get(name) || [];
+        const track = [...collisionColors(lo, hi, hits), trackColors(j, lo, hi, this.robot.display.softLimits) || (hits.length ? 'var(--gray)' : '')].filter(Boolean).join(', ');
         if (track) slider.style.setProperty('--track', track);
         else slider.style.removeProperty('--track');
         const fl = (x) => {
           const t = fmtJoint(j, x, degrees);
           return `${t.text}${t.unit === '°' ? '°' : ` ${t.unit}`}`;
         };
+        slider.setAttribute('aria-description', hits.map(({ a, b, from, to }) => `${a} and ${b} collide from ${fl(from)} to ${fl(to)}`).join('; '));
         row.querySelector('.lo').textContent = fl(lo);
         row.querySelector('.hi').textContent = fl(hi);
         let mid = '';
-        if (!lim && j.type === 'continuous') mid = 'continuous';
+        if (!lim && j.type === 'continuous') mid = '↻ rolls over';
         else if (!lim) mid = 'no <limit> defined';
         else if (!respectLimits) mid = `limits ${fl(lim.lower)} … ${fl(lim.upper)}`;
         row.querySelector('.mid').textContent = mid;

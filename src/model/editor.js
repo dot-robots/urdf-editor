@@ -504,7 +504,7 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
     },
     undo: () => undo(view),
     redo: () => redo(view),
-    canUndo: () => undoDepth(view.state) > 0,
+    undoDepth: () => undoDepth(view.state),
     canRedo: () => redoDepth(view.state) > 0,
     /** Colour each link's block (Map of link name -> CSS colour), or null for none. */
     setPartColors(colors) {

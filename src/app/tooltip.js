@@ -72,7 +72,10 @@ export function describe(pick, robot, { degrees, manual, dragJoint }) {
         ['Geometry', geom],
         mat && ['Material', `${swatch(mat.color)}${esc(mat.name || 'inline')} <small>${mat.color.map((c) => n(c, 2)).join(' ')}</small>`],
         inertial && ['Mass', `${n(inertial.mass, 3)} kg`],
-        inertial?.inertia && ['Inertia', `<small>ixx</small> ${inertial.inertia.ixx} <small>iyy</small> ${inertial.inertia.iyy} <small>izz</small> ${inertial.inertia.izz}`],
+        inertial && ['Centre of mass', `${vec(inertial.origin.xyz)} m`],
+        inertial?.inertia && ['Inertia', [['ixx', 'iyy', 'izz'], ['ixy', 'ixz', 'iyz']].filter((of, i) => !i || of.some((k) => inertial.inertia[k]))
+          .map((of) => of.map((k) => `<small>${k}</small> ${inertial.inertia[k]}`).join(' ')).join('<br>')],
+        inertial && !isZero(inertial.origin.rpy) && ['Inertia axes', `${rpyDeg(inertial.origin.rpy)} <small>rpy</small>`],
         link.collisions.length && ['Collision', `${link.collisions.length} shape${link.collisions.length > 1 ? 's' : ''}`],
         ['Position', `${vec(pose.xyz)} m`],
         placed && ['In world', `${vec(worldOf(robot.links.get(pick.name).obj))} m`],
@@ -135,6 +138,16 @@ export function describe(pick, robot, { degrees, manual, dragJoint }) {
     ]) +
     `<div class="tt-hint">Axes: <b style="color:#d03b3b">x</b> <b style="color:#2fa84f">y</b> <b style="color:#2f6fd0">z</b> · ${scrolls ? `scroll to move <b>${esc(pj)}</b> · ` : ''}click to edit</div>`
   );
+}
+
+/** Tooltip HTML for a place on a joint's slider where parts collide. hits: [{ a, b, from, to }] */
+export function describeCollisions(j, hits, degrees) {
+  const show = (v) => {
+    const t = fmtJoint(j, v, degrees);
+    return `${t.text}${t.unit === '°' ? '°' : ` ${t.unit}`}`;
+  };
+  return head('joint', 'Collision', j.name) + rows(hits.map(({ a, b, from, to }) => [`${esc(a)} ↔ ${esc(b)}`, `${show(from)} … ${show(to)}`])) +
+    '<div class="tt-hint">With the other joints as they are now</div>';
 }
 
 export class Tooltip {

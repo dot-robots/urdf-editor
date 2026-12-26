@@ -1,10 +1,10 @@
 // The collisions card over the 3D view: which parts overlap, and the joint limits that would keep them apart.
 import { CollisionCheck, jointLimits } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
-import { fmtJoint } from './joints.js';
+import { fmtJoint, sliderRange } from './joints.js';
 
-/** onSetLimit(joint, 'lower'|'upper', value) */
-export function setupCollisions({ viewer, robots, settings, saveSettings, onSetLimit }) {
+/** onSetLimit(joint, 'lower'|'upper', value); onRanges(ranges): where each joint makes parts collide (see CollisionCheck in 3dview) */
+export function setupCollisions({ viewer, robots, settings, saveSettings, onSetLimit, onRanges }) {
   const options = settings.collisions;
   let selected = null; // 'link|link'
   let lastJoint = null; // the one that was moved last
@@ -13,6 +13,8 @@ export function setupCollisions({ viewer, robots, settings, saveSettings, onSetL
   const check = new CollisionCheck(viewer, {
     onChange: () => render(false),
     onSettled: () => render(true),
+    rangeOf: (joint) => sliderRange(viewer.robot.joints.get(joint).data, settings.respectLimits),
+    onRanges: () => onRanges(check.ranges),
   });
   const keyOf = (p) => `${p.a}|${p.b}`;
   const current = () => check.pairs.find((p) => keyOf(p) === selected) || check.pairs[0];

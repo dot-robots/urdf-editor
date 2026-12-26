@@ -15,6 +15,7 @@ import { Tooltip, describe } from './app/tooltip.js';
 import { toast } from './app/toast.js';
 import { setupMenus } from './app/menus.js';
 import { setupTheme } from './app/theme.js';
+import { setupSliderWheel } from './app/wheel.js';
 import { setupViewSettings } from './app/view-settings.js';
 import { setupAddRobots } from './app/add-robots.js';
 import { SAMPLES } from './samples/index.js';
@@ -210,6 +211,7 @@ async function boot() {
   const adding = setupAddRobots({ robots, viewer, backend, toast, onAdded: () => model.updateEditorChrome() });
   app.keeping = setupKeeping({ backend, robots, toast, restore: adding.restore, flush: model.flush });
   setupMenus();
+  setupSliderWheel();
   setupViewSettings({ settings, saveSettings, robots, viewer, onMarkerScale: () => model.applyEditorTarget(), onPartColors: () => model.showParts(), onSoftLimits: () => model.refreshJoints() });
   model.setup();
   setupSideWidth();

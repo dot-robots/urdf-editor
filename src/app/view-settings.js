@@ -13,6 +13,7 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onMa
     showConnections: 'connections',
     showPartColors: 'partColors',
     showMasses: 'masses',
+    showInertias: 'inertias',
   };
   for (const [id, key] of Object.entries(toggles)) {
     const el = $(id);
@@ -28,7 +29,7 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onMa
       }
       robots.setDisplay(changed);
       viewer.hoverDirty = true;
-      if (key === 'partColors' || key === 'masses') onPartColors();
+      if (['partColors', 'masses', 'inertias'].includes(key)) onPartColors();
       if (key === 'softLimits') onSoftLimits();
       saveSettings();
     });
@@ -37,6 +38,14 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onMa
   $('showGrid').addEventListener('change', (e) => {
     settings.grid = e.target.checked;
     viewer.setGrid(settings.grid);
+    saveSettings();
+  });
+
+  viewer.flat = !settings.perspective;
+  $('showPerspective').checked = settings.perspective;
+  $('showPerspective').addEventListener('change', (e) => {
+    settings.perspective = e.target.checked;
+    viewer.flat = !settings.perspective;
     saveSettings();
   });
 
