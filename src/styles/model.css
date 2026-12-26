@@ -254,6 +254,13 @@
 .has-problems #massNote { color: var(--red); font-weight: 700; }
 .mass-list { display: flex; flex-direction: column; margin: 0 -6px; }
 .mass-list button { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 8px; background: none; padding: 5px 8px 3px; text-align: left; }
+.mass-row { display: flex; align-items: center; }
+.mass-row button { flex: 1; min-width: 0; }
+.mass-row input {
+  flex: none; width: 84px; box-sizing: border-box; margin-right: 6px; padding: 4px 6px 2px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface-2); color: var(--ink); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums;
+}
+.mass-row input:focus { border-color: var(--red); outline: none; }
 .mass-list button:hover { background: var(--surface-2); }
 .mass-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mass-list b { white-space: nowrap; font-variant-numeric: tabular-nums; }

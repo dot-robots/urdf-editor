@@ -360,7 +360,7 @@ export function createModel(app) {
     params.follow({ kind: 'link', name: link });
     reveal('link', link);
   };
-  const masses = setupMasses({ robots, settings, onPick: editPart });
+  const masses = setupMasses({ robots, settings, toast, onPick: editPart, onMass: (link, kg) => params.setMass(link, kg) });
   const inertias = setupInertias({ robots, settings, onPick: editPart });
   const tools = setupTools({
     viewer,

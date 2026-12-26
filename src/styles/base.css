@@ -132,7 +132,7 @@ small { color: var(--ink-3); }
   background: radial-gradient(ellipse at 50% 35%, #ffffff 0%, #fcfcfc 50%, #f3f3f3 100%);
 }
 .viewport canvas { display: block; touch-action: none; }
-.label-layer { position: absolute; inset: 0; pointer-events: none; }
+.label-layer { isolation: isolate; position: absolute; inset: 0; pointer-events: none; }
 /* The 3D view as a small picture, a camera's picture filling the view (a double-click swaps them). */
 .viewport.has-inset canvas, .viewport.has-inset .label-layer { position: absolute; z-index: 7; border-radius: 12px; }
 .viewport.has-inset canvas { background: var(--scene-bg); outline: 1px solid var(--line); box-shadow: var(--shadow); }

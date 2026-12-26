@@ -270,7 +270,7 @@ export class ParamsPanel {
       value = row.angle ? tidy(n * DEG, 6) : String(n);
     }
     if (!text && (row.attr || row.required)) return this.refresh(); // can't be left out
-    if (row.newMass) return this.addMass(Number(value));
+    if (row.newMass) return this.setMass(this.link, Number(value));
     if (row.attr) {
       const parts = this.parts(row);
       parts[i] = value;
@@ -279,11 +279,13 @@ export class ParamsPanel {
     this.onEdit([{ path: row.path, attrs: { [row.attrs[i]]: text ? esc(value) : null } }]);
   }
 
-  /** A first mass, with the centre and inertia of a box around the part. */
-  addMass(mass) {
-    const box = boxInertia(this.entry.view, this.link, mass) || { xyz: [0, 0, 0], ixx: 1e-6, iyy: 1e-6, izz: 1e-6 };
+  /** A link's mass. A first one comes with the centre and inertia of a box around the part. */
+  setMass(link, mass) {
+    const inertial = [{ tag: 'link', name: link }, { tag: 'inertial' }];
+    if (this.entry.model.links.get(link).inertial) return this.onEdit([{ path: [...inertial, { tag: 'mass' }], attrs: { value: String(mass) } }]);
+    const box = boxInertia(this.entry.view, link, mass) || { xyz: [0, 0, 0], ixx: 1e-6, iyy: 1e-6, izz: 1e-6 };
     const inertia = (v) => String(+v.toPrecision(4));
-    this.onEdit([{ path: [{ tag: 'link', name: this.link }, { tag: 'inertial' }], attrs: {}, children: [
+    this.onEdit([{ path: inertial, attrs: {}, children: [
       `<origin xyz="${box.xyz.map((v) => tidy(v, 6)).join(' ')}" rpy="0 0 0"/>`,
       `<mass value="${mass}"/>`,
       `<inertia ixx="${inertia(box.ixx)}" ixy="0" ixz="0" iyy="${inertia(box.iyy)}" iyz="0" izz="${inertia(box.izz)}"/>`,

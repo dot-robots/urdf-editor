@@ -64,7 +64,7 @@ Over the 3D view:
 - **Section:** cuts through the robot across X, Y or Z. Click a face to put the plane on it,
   at any angle, and drag the plane: it snaps to the parts' frames. What's cut is filled in.
 - **View:** what's drawn. **Masses** colours parts by weight, and points out the ones without a mass or
-  with one that doesn't fit their size (under 50 or over 12,000 kg/m³). **Inertia**
+  with one that doesn't fit their size (under 50 or over 12,000 kg/m³). Type a new mass in the list to change it. **Inertia**
   draws a box for each part that is as heavy and as hard to turn: it should be about as big as the part.
   It points out inertias that are missing, impossible or far off. **Check collisions** also marks in red on
   the joints' sliders where parts would collide, with the other joints as they are; point at it to see which.
