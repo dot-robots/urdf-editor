@@ -6,6 +6,13 @@ import { isViewer, onPage } from '../app/pages.js';
 export const count = (n) => (n < 1000 ? String(n) : n < 999_950 ? `${+(n / 1000).toFixed(n < 9_995 ? 2 : 1)}k` : `${+(n / 1e6).toFixed(2)}M`);
 export const bytes = (n) => (n < 1000 ? `${n} B` : n < 999_500 ? `${+(n / 1000).toPrecision(3)} kB` : `${+(n / 1e6).toPrecision(3)} MB`);
 
+/** How a number was in the original file, to go after what it is now. Empty if it's the same or not known. */
+export function comparedTo(was, now, text) {
+  if (!was || was === now) return '';
+  const percent = Math.round((now / was - 1) * 100);
+  return ` <small>was ${text(was)}${percent ? ` (${percent > 0 ? '+' : '−'}${Math.abs(percent)}%)` : ''}</small>`;
+}
+
 /** What makes a mesh file slow, most important first. shortcut: rough limits for a small computer, measure on yours if it matters. */
 export function meshHints(f) {
   const big = f.textures.find((t) => Math.max(t.width, t.height) > 2048);

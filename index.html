@@ -297,7 +297,8 @@
 
         <!-- Instead of the tabs while a 3D file is open -->
         <section class="tab-page mesh-page" id="meshPage" aria-labelledby="meshName" hidden>
-          <div class="mesh-head-row"><button type="button" class="btn small" id="meshClose" title="Back to the robot (Esc)">‹ Robot</button><div><h3 id="meshName"></h3><small id="meshPath"></small></div></div>
+          <div class="mesh-head-row"><button type="button" class="btn small" id="meshClose" title="Back to the robot (Esc)">‹ Robot</button><div><h3 id="meshName"></h3><small id="meshPath"></small></div>
+            <div class="mesh-steps editor-only"><button type="button" class="btn small" data-step="undo" title="Undo the last change, such as deleted triangles or a color (Ctrl+Z)" disabled>Undo</button><button type="button" class="btn small" data-step="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button></div></div>
           <div data-feature="check tab.wires"><div class="segmented small" id="meshWire" role="group" aria-label="Draw it as"><button type="button" data-wire="off">Solid</button><button type="button" data-wire="plain" title="The edges of the triangles, all in one color">Wires</button><button type="button" data-wire="colors" title="The edges of the triangles, in the colors of the part or of the heat map">Colored wires</button></div></div>
           <div class="mesh-heat" data-feature="check tab.triangle heat map"><label class="check"><input type="checkbox" id="meshHeat" /><span class="checkbox"></span><span>Heat map of its triangles</span></label><div class="heat-legend" id="meshHeatLegend" hidden></div></div>
           <div class="editor-only" data-feature="check tab.hidden faces">

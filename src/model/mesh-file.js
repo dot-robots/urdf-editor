@@ -4,7 +4,7 @@ import { $, esc } from '../app/dom.js';
 import { has } from '../app/features.js';
 import { extOf } from '../app/package-files.js';
 import { isViewer, onPage } from '../app/pages.js';
-import { bytes, heatLegend, meshHints } from './debug.js';
+import { bytes, comparedTo, heatLegend, meshHints } from './debug.js';
 import { setupHiddenFaces } from './hidden-faces.js';
 import { angleText, lengthText, onUnits } from './units.js';
 
@@ -45,6 +45,8 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
     }
     heatLegend($('meshHeatLegend'), view);
     const [info] = robotMeshes(view);
+    const file = opened();
+    if (file && !file.edited) file.originalTriangles ??= info.triangles; // kept with it, to compare with once it's changed
     const uses = usesOf(filename);
     const box = view.visualBounds();
     const real = ['x', 'y', 'z'].map((k) => [box.min[k], box.max[k]]);
@@ -63,8 +65,9 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
       scaled && ['Numbers in the file', `${size.map((v, i) => +(v / Math.abs(scale[i] || 1)).toPrecision(5)).join(' · ')}`, 'Its size before the scale in the URDF'],
       scaled && ['Scale', scale.join(' · '), 'In the URDF'],
       entry.value.up && ['Up in the file', entry.value.up.toUpperCase(), 'As ROS does, it isn’t turned: what the file calls x, y and z are the part’s x, y and z'],
-      ['Kind', `${KINDS[extOf(filename)] || extOf(filename)}${info.bytes ? `, ${bytes(info.bytes)}` : ''}`],
-      ['Triangles', info.triangles.toLocaleString('en')],
+      ['Kind', KINDS[extOf(filename)] || extOf(filename)],
+      info.bytes && ['File size', bytes(info.bytes) + comparedTo(file?.edited && file.original.size, info.bytes, bytes)],
+      ['Triangles', info.triangles.toLocaleString('en') + comparedTo(file?.edited && file.originalTriangles, info.triangles, (n) => n.toLocaleString('en'))],
       ['Corners', info.corners.toLocaleString('en')],
       info.pieces > 1 && ['Pieces', info.pieces, 'Each is drawn separately'],
       info.textures.length && ['Pictures', info.textures.map((t) => `${t.width} × ${t.height}`).join(', ')],
@@ -168,7 +171,7 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
     shown?.view.setDisplay({ wire, density: $('meshHeat').checked && !on, opacity: on ? 0.15 : settings.display.opacity });
     heatLegend($('meshHeatLegend'), shown?.view);
   }
-  const hidden = setupHiddenFaces({ group, toast, onEdit, onLook: () => draw(wire), current: () => ({ view: shown.view, ms: shown.entry.ms || 0, file: robots.active.upload?.entries.find((x) => x.path === path()) }) });
+  const hidden = setupHiddenFaces({ group, toast, onEdit, onLook: () => draw(wire), current: () => ({ view: shown.view, ms: shown.entry.ms || 0, file: opened() }) });
   $('meshWire').addEventListener('click', ({ target }) => target.dataset.wire && draw(target.dataset.wire));
   $('meshHeat').addEventListener('change', (e) => draw(e.target.checked && wire === 'plain' ? 'colors' : wire));
   draw(wire);
@@ -183,11 +186,12 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
   $('meshText').addEventListener('click', () => {
     onText(path());
   });
-  /** Its place in the files it was opened with, if any. */
-  function path() {
+  /** Which of the files it was opened with, if any. */
+  function opened() {
     const file = shown && shown.view.meshLib.fileOf(shown.filename)?.file;
-    return file && robots.active?.upload?.entries.find((x) => x.file === file)?.path;
+    return file && robots.active?.upload?.entries.find((x) => x.file === file);
   }
+  const path = () => opened()?.path;
 
   return {
     open,

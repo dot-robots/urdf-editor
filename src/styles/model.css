@@ -466,7 +466,7 @@ div.same-colors { padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; 
 /* One 3D file, in the 3D view: the side panel is about it instead of the robot */
 [data-mesh-open] :is(.robot-only, .side-panel > :not(#meshPage, .side-grip), .phone-bar [data-panel='right']:not([data-tab='file'])), :root:not([data-mesh-open]) .phone-bar [data-tab='file'] { display: none !important; }
 .mesh-page > * { flex: none; }
-.mesh-head-row { display: flex; align-items: flex-start; gap: 10px; } .mesh-head-row h3 { text-transform: none; letter-spacing: 0; font-size: 15px; padding-top: 5px; } .mesh-head-row :is(h3, small) { overflow-wrap: anywhere; } .mesh-head-row .btn { flex: none; }
+.mesh-head-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; } .mesh-head-row > div:not(.mesh-steps) { flex: 1; min-width: 0; } .mesh-steps { display: flex; gap: 6px; } .mesh-head-row h3 { text-transform: none; letter-spacing: 0; font-size: 15px; padding-top: 5px; } .mesh-head-row :is(h3, small) { overflow-wrap: anywhere; } .mesh-head-row .btn { flex: none; }
 #meshPage .mesh-heat.off { display: none; }
 .hidden-busy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 13px; } .hidden-busy > span { flex: 1 1 100%; }
 .progress { flex: 1; min-width: 0; height: 8px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; } .progress i { display: block; height: 100%; background: var(--red); transform: scaleX(0); transform-origin: left; will-change: transform; }
@@ -475,6 +475,7 @@ div.same-colors { padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; 
 .mesh-facts dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; }
 .mesh-facts dt { color: var(--ink-3); } .mesh-facts dt[title] { cursor: help; }
 .mesh-facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mesh-facts dd small { color: var(--ink-3); }
 .mesh-facts h4 { margin: 16px 0 6px; } .mesh-facts .hint { margin: 10px 0 0; color: var(--amber); } .mesh-facts .problem { color: var(--red); }
 .mesh-uses button { display: block; width: 100%; border: 0; border-radius: 8px; background: none; padding: 6px 8px 4px; text-align: left; } .mesh-uses button:hover { background: var(--surface-2); }
 .mesh-uses em { display: block; font-size: 12px; font-style: normal; color: var(--ink-3); }

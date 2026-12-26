@@ -71,7 +71,7 @@ and neither can those of a robot opened by its path. Combining the same colors i
 
 **Deleting hidden triangles:** open a 3D file and choose **Find hidden triangles**. It looks at the part from 400 sides; what can't be
 seen from any of them turns red and the rest faint, or red wires with **Wires** on. Nothing changes until you choose **Delete**, and
-undo brings it back. The slider adds what can barely be seen, such as through a screw hole. It works for STL, Collada and OBJ.
+undo brings it back. The panel then has the file size and the number of triangles beside the original's. The slider adds what can barely be seen, such as through a screw hole. It works for STL, Collada and OBJ.
 
 **Other files:** click one in the list over the code. Text files can be edited, and a 3D file opens in the 3D view instead of the
 robot: the side panel then has its origin, size, triangles, colors and the parts that use it, and **‹ Robot** or Esc goes back (also from **Look at the 3D file** in the Edit tab). The usual kinds in a ROS package have colored code
