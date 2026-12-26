@@ -1,7 +1,7 @@
 import { MOVABLE_TYPES, jointLimits, softLimits } from '../../vendor/3dview/engine.js';
 import { esc } from '../app/dom.js';
 import { pulledTo, resisted } from './resist.js';
-import { rollGhost, rolled, spinRate, wrapped } from './roll.js';
+import { rollFade, rolled, spinRate, wrapped } from './roll.js';
 
 const TAU = Math.PI * 2;
 const THUMB = 16; // px, in base.css
@@ -286,7 +286,7 @@ export class JointPanel {
     // Continuous joints (wheels) can spin forever: show the angle within ±180°.
     const v = j.type === 'continuous' ? wrapped(raw) : raw;
     const way = j.type === 'continuous' && slider ? rolled(r.raw, raw) : 0;
-    if (way) rollGhost(slider, way, THUMB);
+    if (way) rollFade(slider, way, THUMB);
     r.raw = raw;
     const out = this.robot.isOutOfLimits(name);
     row.classList.toggle('out', out);

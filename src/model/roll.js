@@ -17,21 +17,17 @@ export function spinRate({ x, left, right }) {
   return past && Math.sign(past) * TURN * Math.min(1, 0.2 + Math.abs(past) / 100);
 }
 
-/** The thumb, flying back over the slider to where it comes in again. */
-export function rollGhost(slider, way, size) {
+/** The thumb fades out at the end it went over, while it fades in at the other one. */
+export function rollFade(slider, way, size) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const box = slider.getBoundingClientRect();
   if (!box.width) return;
   const ghost = document.createElement('span');
   ghost.className = 'roll-ghost';
-  Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top + (box.height - size) / 2}px` });
+  Object.assign(ghost.style, { left: `${way > 0 ? box.right - size : box.left}px`, top: `${box.top + (box.height - size) / 2}px` });
   document.body.appendChild(ghost);
-  const steps = 12;
-  const frames = Array.from({ length: steps + 1 }, (_, i) => {
-    const t = i / steps;
-    const x = (way > 0 ? 1 - t : t) * (box.width - size);
-    const up = Math.sin(t * Math.PI);
-    return { transform: `translate(${x}px, ${-up * 26}px) rotate(${-way * t * 720}deg) scale(${1 - up * 0.35}, ${1 - up * 0.55})`, opacity: 0.9 - up * 0.35 };
-  });
-  ghost.animate(frames, { duration: 420, easing: 'ease-in-out' }).onfinish = () => ghost.remove();
+  ghost.animate([{ opacity: 1 }, { opacity: 0, transform: `translateX(${way * 8}px)` }], { duration: 220, easing: 'ease-out' }).onfinish = () => ghost.remove();
+  slider.classList.remove('rolled');
+  void slider.offsetWidth; // so it starts again
+  slider.classList.add('rolled');
 }

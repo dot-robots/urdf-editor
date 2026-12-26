@@ -335,7 +335,10 @@ select.in-part-color { box-shadow: inset 5px 0 var(--part); }
 /* Between a joint's soft and hard limits. */
 .joint-row.soft .joint-value { color: var(--amber); font-weight: 700; }
 
-/* A continuous joint's thumb on its way back to the other end (roll.js). */
+/* A continuous joint's thumb goes over one end of the slider and comes in at the other (roll.js). */
+@keyframes roll-in { from { opacity: 0; } }
+.dot-range.rolled::-webkit-slider-thumb { animation: roll-in 220ms ease-in; }
+.dot-range.rolled::-moz-range-thumb { animation: roll-in 220ms ease-in; }
 .roll-ghost {
   position: fixed; z-index: 40; width: 16px; height: 16px; border-radius: 50%; pointer-events: none;
   background: var(--red); border: 2px solid var(--white); box-shadow: 0 0 0 1px var(--red);
