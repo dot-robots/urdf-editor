@@ -1,15 +1,23 @@
 // The URDF editor: one robot's URDF in the editor, its joints on sliders. The robot sits alone
 // at the origin, so what you see is the file.
-import { MOVABLE_TYPES } from '../../vendor/3dview/engine.js';
+import { isViewer, onPage } from '../app/pages.js';
+import { MOVABLE_TYPES, formatMass } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
 import { describeCollisions } from '../app/tooltip.js';
+import { actions } from '../app/menus.js';
 import { download, isXacro, packUpload } from '../app/files.js';
 import { STORE } from '../app/settings.js';
 import { HOSTED, tabStorage } from '../app/storage.js';
+import { setupPackageFiles } from '../app/package-files.js';
+import { setupMeshColors } from './mesh-colors.js';
+import { setupMeshFile } from './mesh-file.js';
+import { setupTextFile } from './text-file.js';
 import { SAMPLES } from '../samples/index.js';
 import { setupCollisions } from './collisions.js';
+import { setupDebug } from './debug.js';
 import { createEditor } from './editor.js';
 import { JointPanel, sliderRange } from './joints.js';
+import { setupGround } from './ground.js';
 import { homeEdits } from './home.js';
 import { setupInertias, setupMasses } from './masses.js';
 import { setupMaterials } from './materials.js';
@@ -17,6 +25,9 @@ import { ParamsPanel } from './params.js';
 import { PoseHistory } from './poses.js';
 import { setupTools } from './tools.js';
 import { TfTree } from './tree.js';
+import { has } from '../app/features.js';
+import { onUnits, setUnits, units } from './units.js';
+import { setupUnits } from './units-menu.js';
 
 /**
  * app: the shared objects (settings, viewer, robots, backend, toast, state) plus app.showTooltip
@@ -24,6 +35,7 @@ import { TfTree } from './tree.js';
  */
 export function createModel(app) {
   const { settings, saveSettings, viewer, robots, backend, toast, state } = app;
+  setUnits(settings.units);
   let editorTarget = null; // what the editor cursor is on
 
   // ---- joints panel ---------------------------------------------------------------------------------
@@ -38,13 +50,13 @@ export function createModel(app) {
     },
     onReveal: (name) => reveal('joint', name),
     onCollisions(j, hits, x, y) {
-      if (hits) app.tooltip.show(describeCollisions(j, hits, settings.degrees), x, y);
+      if (hits) app.tooltip.show(describeCollisions(j, hits), x, y);
       else app.tooltip.hide();
     },
   });
   let panelSignature = null;
 
-  // ---- TF tree, and the temporary part colours ---------------------------------------------------------
+  // ---- TF tree, and the temporary part colors ---------------------------------------------------------
   const tree = new TfTree($('tfTree'), {
     onHover(link) {
       const view = robots.active?.view;
@@ -54,6 +66,7 @@ export function createModel(app) {
     },
     onReveal: (kind, name) => reveal(kind, name),
     onAttach: attach,
+    canDrag: () => !isViewer(),
   });
 
   /** Attach a link to another one, where it is now, in the code. */
@@ -92,11 +105,13 @@ export function createModel(app) {
     robots.applyValues(e);
     jointsMoved();
   }
+  const doneSoFar = () => ({ code: editor.undoDepth(), poses: robots.active?.poses?.undo.length ?? 0 });
+  const fileStep = (what) => !isViewer() && files.next(robots.active, what, doneSoFar());
   const stepsOff = (what, off) => stepButtons(what).forEach((b) => (b.disabled = off));
   function updateSteps() {
     const code = robots.active && !robots.active.readOnly;
-    stepsOff('undo', !poseStep('undo') && !(code && editor.undoDepth()));
-    stepsOff('redo', !poseStep('redo') && !(code && editor.canRedo()));
+    stepsOff('undo', !poseStep('undo') && !fileStep('undo') && !(code && editor.undoDepth()));
+    stepsOff('redo', !poseStep('redo') && !fileStep('redo') && !(code && editor.canRedo()));
   }
   /** Before joints move, so that can be undone. */
   function moving(e) {
@@ -116,10 +131,16 @@ export function createModel(app) {
     if (editor[what]()) flushParse();
     stepping = false;
   }
-  /** Undo or redo the last thing done: a moved joint or a change in the code. */
+  /** Undo or redo the last thing done: a moved joint, a change in the code or a color in a 3D file. */
   function step(what) {
     flushParse();
+    textFile.flush();
     const pose = poseStep(what);
+    if (fileStep(what)) {
+      files.take(robots.active, what, doneSoFar());
+      return updateSteps();
+    }
+    if (isViewer() && (!pose || pose.withCode)) return; // only joints move there
     if (pose) takePose(what);
     if (!pose || (what === 'redo' && pose.withCode)) stepCode(what);
     if (!pose && what === 'undo' && poseStep(what)?.withCode) takePose(what);
@@ -137,12 +158,13 @@ export function createModel(app) {
     toast(`${e.name} is back to ${e.source === 'path' ? 'the saved file' : sampleOf(e) ? 'the example' : 'how it was opened'}. Undo brings your changes back.`);
   }
 
-  /** The tree, the form, and the colours of the parts in it and in the code. The URDF itself keeps its own colours. */
+  /** The tree, the form, and the colors of the parts in it and in the code. The URDF itself keeps its own colors. */
   function showParts() {
     const view = robots.active?.view;
     const colors = settings.display.partColors ? view?.partColors ?? null : null;
     params.show(robots.active, colors);
     materials.render();
+    meshColors.render();
     masses.render();
     inertias.render();
     tree.build(view?.model, colors);
@@ -224,17 +246,16 @@ export function createModel(app) {
 
     const unitSeg = $('unitSeg');
     const applyUnits = () => {
-      for (const b of unitSeg.children) b.classList.toggle('active', (b.dataset.unit === 'deg') === settings.degrees);
-      panel.setSettings({ degrees: settings.degrees });
+      for (const b of unitSeg.children) b.classList.toggle('active', b.dataset.unit === units.angle);
+      panel.setSettings({});
       params.refresh();
     };
     unitSeg.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      settings.degrees = b.dataset.unit === 'deg';
-      applyUnits();
-      saveSettings();
+      setUnits({ angle: b.dataset.unit });
     });
+    onUnits(applyUnits);
     applyUnits();
 
     const eachIndependent = (fn) => {
@@ -259,12 +280,14 @@ export function createModel(app) {
   let parseTimer = null;
   let pendingParse = null;
   const editor = createEditor($('editorHost'), {
+    onProblem: (text) => toast(text, true),
     dark: document.documentElement.dataset.theme === 'dark',
     onChange(text) {
       const e = robots.active;
       if (!e) return;
       pendingParse = { e, text };
       if (!stepping && e.poses) e.poses.redo = []; // what was undone is no longer next
+      if (!stepping && e.fileSteps) e.fileSteps.redo = [];
       clearTimeout(parseTimer);
       parseTimer = setTimeout(flushParse, 220);
       // Dirty state shows immediately, not after the debounce.
@@ -282,6 +305,46 @@ export function createModel(app) {
     },
   });
 
+  // ---- the other files it was opened with ----------------------------------------------------------------
+  const files = setupPackageFiles({ robots, onChange: (upload, path) => textFile.changed(upload, path) });
+  const textFile = setupTextFile({ robots, files, toast, onShow: () => robots.emit('list') });
+  /** Another file than the code is changed, as a step to undo. */
+  function editFile(path, content) {
+    flushParse();
+    textFile.flush();
+    const drawn = files.edit(robots.active, path, content, doneSoFar());
+    updateSteps();
+    return drawn;
+  }
+  const meshFile = setupMeshFile({
+    viewer,
+    robots,
+    settings,
+    toast,
+    onEdit: editFile,
+    onCode({ link, kind, index }) {
+      if (isViewer()) return reveal('link', link);
+      textFile.close();
+      if (settings.editorCollapsed) setCollapsed(false);
+      return editor.revealAt([{ tag: 'link', name: link }, { tag: kind, index }, { tag: 'geometry' }, { tag: 'mesh' }], 'filename');
+    },
+    onText: (path) => openText(path),
+    onShow(filename) {
+      meshColors.show(filename, $('meshColorsHere'));
+      collisions.pause(!!filename);
+      applyEditorTarget();
+    },
+    onReady() {
+      meshColors.render();
+      tools.section.refresh();
+    },
+  });
+  function openText(path) {
+    flushParse();
+    if (settings.editorCollapsed) setCollapsed(false);
+    return textFile.show(path);
+  }
+
   // ---- the Edit tab ---------------------------------------------------------------------------------------
   const params = new ParamsPanel($('paramsForm'), $('paramsPart'), {
     editor,
@@ -293,6 +356,7 @@ export function createModel(app) {
       if (link) reveal('link', link);
     },
     onReveal(path, attr, part) {
+      textFile.close();
       if (settings.editorCollapsed) setCollapsed(false);
       flushParse();
       editor.revealAt(path, attr, part);
@@ -304,6 +368,7 @@ export function createModel(app) {
     onEdit: applyEdits,
     onMaterial: (link, index, name) => write(() => editor.setMaterial(link, index, name)),
     onHome: (joint) => setHome([joint]),
+    onMesh: meshFile.open,
   });
 
   /** Change the code with `fn`, which says if it did. */
@@ -346,8 +411,15 @@ export function createModel(app) {
     robots,
     toast,
     onEdit: applyEdits,
+    onCombine(groups) {
+      const n = groups.reduce((sum, g) => sum + g.count, 0);
+      write(() => editor.combineMaterials(groups), `${n} materials are ${groups.length} now.`);
+    },
     onAdd: (xml) => write(() => editor.append(xml)),
-    onReveal: (place) => editor.reveal(place.from + 1, place.from + 1 + 'material'.length),
+    onReveal(place) {
+      textFile.close();
+      editor.reveal(place.from + 1, place.from + 1 + 'material'.length);
+    },
     preview(uses, hex) {
       if (settings.display.partColors || settings.display.masses) return;
       for (const { link, index } of uses) {
@@ -355,19 +427,47 @@ export function createModel(app) {
       }
     },
   });
+  const meshColors = setupMeshColors({
+    robots,
+    settings,
+    onEdit: editFile,
+    onMesh: meshFile.open,
+    onPick: (link) => reveal('link', link),
+    onFileColors: (uses) => write(() => uses.map((u) => editor.setMaterial(u.link, u.index, null)).every(Boolean)),
+  });
   const editPart = (link) => {
-    app.setTab('edit');
-    params.follow({ kind: 'link', name: link });
+    if (!isViewer()) {
+      app.setTab('edit');
+      params.follow({ kind: 'link', name: link });
+    }
     reveal('link', link);
   };
+  const ground = setupGround({
+    viewer,
+    robots,
+    toast,
+    onKeep: applyEdits,
+  });
+  actions.lift = ground.lift;
   const masses = setupMasses({ robots, settings, toast, onPick: editPart, onMass: (link, kg) => params.setMass(link, kg) });
   const inertias = setupInertias({ robots, settings, onPick: editPart });
+  setupUnits({ settings, saveSettings });
+  onUnits(() => {
+    masses.render();
+    inertias.render();
+    collisions.show();
+    editor.refreshUnits();
+    if (settings.display.masses) for (const masses of [false, true]) robots.setDisplay({ masses }); // its labels
+    if (state.hover) app.showTooltip();
+  });
+  const debug = setupDebug({ viewer, robots, settings, saveSettings, onMesh: meshFile.open });
   const tools = setupTools({
     viewer,
     robots,
     settings,
     saveSettings,
     onHome: homeAll,
+    onEscape: meshFile.escape,
     onJoints(values) {
       const e = robots.active;
       moving(e);
@@ -453,8 +553,7 @@ export function createModel(app) {
     sel.value = e?.id || '';
     sel.disabled = robots.entries.length < 2;
     $('closeRobot').disabled = !e;
-    $('robotName').textContent = e?.name || 'no robot';
-    document.title = e ? `${e.name} · URDF Editor` : 'URDF Editor';
+    document.title = `${e ? `${e.name} · ` : ''}URDF ${isViewer() ? 'Viewer' : 'Editor'}`;
 
     const canSave = e?.source === 'path' && backend.server && !e.readOnly;
     $('saveAsBtn').disabled = !e || e.loading || !textOf(e);
@@ -478,14 +577,14 @@ export function createModel(app) {
       banner.innerHTML = `<span><b>Couldn't read ${esc(e.path)}</b>: ${esc(e.loadError)}</span><button class="btn small" data-banner="retry">Retry</button>`;
     } else if (e?.local) {
       banner.hidden = false;
-      const files = HOSTED ? 'Nothing is kept on this website: download it before you reload or close the page.'
+      const files = HOSTED ? 'Robots are not kept on this website: download it before you reload or close the page.'
         : e.upload?.kept ? 'Its files are kept in this browser.'
           : e.upload ? "Its files couldn't be kept in this browser: download it before you reload the page. After that only the URDF is kept."
             : 'Its other files are in the browser it was opened in.';
       banner.innerHTML = `<span>Opened from this computer. ${files}</span><button class="btn small" data-action="add-meshes">Add meshes</button>`;
     } else if (e && sampleOf(e) && textOf(e) !== originalOf(e)) {
       banner.hidden = false;
-      banner.innerHTML = `<span>This is your copy of the ${esc(sampleOf(e).title)} example, with changes. ${HOSTED ? 'Nothing is kept on this website: download it before you reload or close the page.' : 'The example itself stays as it was.'}</span><button class="btn small" data-banner="reset">Back to the example</button>`;
+      banner.innerHTML = `<span>This is your copy of the ${esc(sampleOf(e).title)} example, with changes. ${HOSTED ? 'Robots are not kept on this website: download it before you reload or close the page.' : 'The example itself stays as it was.'}</span><button class="btn small" data-banner="reset">Back to the example</button>`;
     } else banner.hidden = true;
 
     updateSteps();
@@ -493,6 +592,7 @@ export function createModel(app) {
 
     updateStatus();
     updateFooter();
+    updateViewerNote();
   }
 
   $('editorBanner').addEventListener('click', async (ev) => {
@@ -521,13 +621,9 @@ export function createModel(app) {
     const ask = e.dirty ? `${e.name} has unsaved changes. Close it anyway?` : `Close ${e.name}?${e.source === 'path' ? ' (The URDF file is not deleted.)' : ''}`;
     if (!confirm(ask)) return;
     if (editorOwner === e) editorOwner = null;
+    textFile.flush();
     robots.remove(e);
   });
-  $('robotChip').addEventListener('click', () => {
-    if (settings.editorCollapsed) setCollapsed(false);
-    $('editorRobot').focus();
-  });
-
   function updateStatus() {
     const e = robots.active;
     const el = $('status');
@@ -552,6 +648,29 @@ export function createModel(app) {
   }
   $('status').addEventListener('click', () => editor.openDiagnostics());
 
+  function meshWarning(e) {
+    const errs = e.view?.meshErrors || [];
+    if (!errs.length) return '';
+    const fix =
+      e.source === 'path'
+        ? `Check the paths, or add the folder that contains the package to <code>packagePaths</code> in the server config.`
+        : `<button class="linkish" data-action="open-folder">Open the robot's package folder</button> or <button class="linkish" data-action="add-meshes">add mesh files</button>.`;
+    return `<div class="mesh-warn"><b>${errs.length} mesh${errs.length > 1 ? 'es' : ''} could not be loaded.</b> ${fix}
+      <ul>${errs.map((x) => `<li title="${esc(x.error)}">${esc(x.filename)}</li>`).join('')}</ul></div>`;
+  }
+
+  /** What's wrong, on the page without the code. */
+  function updateViewerNote() {
+    const e = robots.active;
+    const [what, why] = state.notLoaded ? ["Your robots couldn't be loaded.", 'They are still kept, but nothing you do now is.']
+      : e?.loadError ? ["Couldn't read the file.", esc(e.loadError)]
+        : e?.parseError ? ['There is an error in the URDF.', e.view ? 'This is the last version that worked.' : esc(e.parseError.message)]
+          : e?.elsewhere || e?.diskChanged ? ['This robot was also changed somewhere else.', 'Choose which one to keep.'] : [];
+    const meshes = e ? meshWarning(e) : '';
+    $('viewerNote').hidden = !what && !meshes;
+    $('viewerNote').innerHTML = (what ? `<strong>${what}</strong><p>${why} <a class="linkish" href="#editor">Open the editor</a></p>` : '') + meshes;
+  }
+
   function updateFooter() {
     const foot = $('editorFoot');
     const e = robots.active;
@@ -568,15 +687,7 @@ export function createModel(app) {
       `<span class="stat"><b>${m.joints.size}</b> joints (${movable} movable)</span>` +
       `<span class="stat"><b>${m.materials.size}</b> materials</span>` +
       (meshCount ? `<span class="stat"><b>${meshCount}</b> mesh visuals</span>` : '');
-    const errs = robot.meshErrors;
-    if (errs.length) {
-      const fix =
-        e.source === 'path'
-          ? `Check the paths, or add the folder that contains the package to <code>packagePaths</code> in the server config.`
-          : `<button class="linkish" data-action="open-folder">Open the robot's package folder</button> or <button class="linkish" data-action="add-meshes">add mesh files</button>.`;
-      html += `<div class="mesh-warn"><b>${errs.length} mesh${errs.length > 1 ? 'es' : ''} could not be loaded.</b> ${fix}
-        <ul>${errs.map((x) => `<li title="${esc(x.error)}">${esc(x.filename)}</li>`).join('')}</ul></div>`;
-    }
+    html += meshWarning(e);
     foot.innerHTML = html;
   }
 
@@ -585,12 +696,42 @@ export function createModel(app) {
     const e = robots.active;
     const def = kind === 'joint' ? e?.model?.joints.get(name) : e?.model?.links.get(name);
     if (!def) return;
-    if (settings.editorCollapsed) setCollapsed(false);
-    const text = editor.getText();
-    const quoted = text.indexOf(`"${name}"`, def.pos.from);
-    if (quoted >= 0 && quoted - def.pos.from < 400) editor.reveal(quoted + 1, quoted + 1 + name.length);
-    else editor.reveal(def.pos.from + 1, def.pos.to);
+    meshFile.close();
+    if (!isViewer()) textFile.close();
+    if (settings.editorCollapsed && !isViewer()) setCollapsed(false);
+    editor.reveal(...placeOf(def, name));
   }
+  /** Where a link's or joint's name is in the code, or else its whole element. */
+  function placeOf(def, name) {
+    const quoted = editor.getText().indexOf(`"${name}"`, def.pos.from);
+    return quoted >= 0 && quoted - def.pos.from < 400 ? [quoted + 1, quoted + 1 + name.length] : [def.pos.from + 1, def.pos.to];
+  }
+
+  // ---- pointing at a name in a list finds it: in 3D, and in the code when the pointer stays on it --------------------
+  let staying = null;
+  const nameIn = (e) => e.target.closest?.('[data-find]');
+  function find(el) {
+    clearTimeout(staying);
+    const { find: kind, name = el.dataset.link } = el.dataset;
+    const e = robots.active;
+    const def = (kind === 'joint' ? e?.model?.joints : e?.model?.links)?.get(name);
+    if (!def || !e.view || viewer.drag) return;
+    if (el.closest('#massList, #inertiaList')) e.view.highlight({ kind, name }); // the others do that themselves
+    staying = setTimeout(() => {
+      // The cursor stays where it is, and nothing opens or closes for this.
+      if (el.isConnected && e === robots.active && !isViewer() && !settings.editorCollapsed && !textFile.path()) editor.show(placeOf(def, name)[0]);
+    }, 200);
+  }
+  function leave(e) {
+    const el = nameIn(e);
+    if (!el || el.contains(e.relatedTarget)) return;
+    clearTimeout(staying);
+    if (el.closest('#massList, #inertiaList')) robots.active?.view?.highlight(null);
+  }
+  const lists = $('sidePanel');
+  lists.addEventListener('pointerover', (e) => nameIn(e) && !e.buttons && e.pointerType !== 'touch' && !nameIn(e).contains(e.relatedTarget) && find(nameIn(e)));
+  lists.addEventListener('focusin', (e) => nameIn(e)?.matches(':focus-visible') && find(nameIn(e)));
+  for (const type of ['pointerout', 'focusout']) lists.addEventListener(type, leave);
 
   // ---- editor cursor -> the part in 3D ------------------------------------------------------------------
   function targetLabel(t, e) {
@@ -603,7 +744,7 @@ export function createModel(app) {
       case 'collision':
         return `collision${link?.collisions.length > 1 ? ` ${t.index + 1}/${link.collisions.length}` : ''} · ${t.link}`;
       case 'inertial':
-        return `centre of mass · ${t.link}${link?.inertial ? ` · ${+link.inertial.mass.toFixed(3)} kg` : ''}`;
+        return `center of mass · ${t.link}${link?.inertial ? ` · ${formatMass(link.inertial.mass)}` : ''}`;
       case 'joint': {
         const j = e.model?.joints.get(t.name);
         return j ? `joint · ${t.name} → moves ${j.child}` : `joint · ${t.name}`;
@@ -617,7 +758,7 @@ export function createModel(app) {
   function applyEditorTarget() {
     const e = robots.active;
     for (const x of robots.entries) if (x !== e) x.view?.setEditorTarget(null);
-    if (!e?.view || !editorTarget || settings.editorCollapsed) {
+    if (!e?.view || !editorTarget || robots.file || (settings.editorCollapsed && !isViewer())) {
       e?.view?.setEditorTarget(null);
       viewer.setFocus([]);
       return;
@@ -717,8 +858,11 @@ export function createModel(app) {
   /** What was opened, with the edits in it: a URDF, or a zip of the folder, package or zip it's from. */
   async function downloadRobot(e) {
     const { upload } = e;
-    if (!upload || !e.meshLib.urdfPath) return download(`${(e.name || 'robot').replace(/[^\w.-]+/g, '_')}.urdf`, textOf(e));
-    const edits = new Map();
+    textFile.flush();
+    const alone = `${(e.name || 'robot').replace(/[^\w.-]+/g, '_')}.urdf`;
+    const withFiles = upload?.entries.some((x) => x.edited); // meshes that were added to it, and changed
+    if (!upload || (!e.meshLib.urdfPath && !withFiles)) return download(alone, textOf(e));
+    const edits = new Map(e.meshLib.urdfPath ? [] : [[alone, textOf(e)]]);
     for (const x of robots.entries) {
       if (x.upload !== upload || !x.meshLib.urdfPath) continue;
       const path = x.meshLib.urdfPath;
@@ -743,7 +887,8 @@ export function createModel(app) {
   $('downloadBtn').addEventListener('click', () => robots.active && downloadRobot(robots.active));
 
   // ---- the editor pane: resizable, collapsible ----------------------------------------------------------
-  function setCollapsed(c) {
+  function setCollapsed(wanted) {
+    const c = wanted || !has('panels.code');
     settings.editorCollapsed = c;
     $('layout').classList.toggle('editor-collapsed', c);
     saveSettings();
@@ -782,7 +927,10 @@ export function createModel(app) {
     // Undo from anywhere, also in the code: it's one history. Other text fields have their own.
     window.addEventListener('keydown', (e) => {
       const key = (e.ctrlKey || e.metaKey) && !e.altKey ? e.key.toLowerCase() : '';
-      if ((key !== 'z' && key !== 'y') || e.target.closest?.('input:not([type=range], [type=checkbox]), textarea, dialog')) return;
+      const field = e.target.closest?.('input:not([type=range], [type=checkbox]), textarea, dialog');
+      // In the Materials tab a field with nothing half-typed has nothing of its own to undo.
+      if (e.target.closest?.('#fileHost')) return; // it has its own
+      if ((key !== 'z' && key !== 'y') || (field && !(field.closest('[data-page="materials"]') && field.value === field.defaultValue))) return;
       const what = key === 'y' || e.shiftKey ? 'redo' : 'undo';
       e.preventDefault();
       e.stopPropagation();
@@ -792,12 +940,21 @@ export function createModel(app) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         const a = robots.active;
-        if (e.shiftKey) openSaveAs();
+        if (isViewer()) toast('Save it on the Editor page.');
+        else if (!has('panels.save')) return;
+        else if (e.shiftKey) openSaveAs();
         else if (a?.source === 'path') saveRobot(a);
         else if (a) downloadRobot(a);
       }
     });
   }
+
+  onPage(() => {
+    updateEditorChrome();
+    masses.render(); // can be typed in or not
+    if (isViewer()) view.onClick(null); // no outline of what was being edited
+    else editor.view.dispatch({ scrollIntoView: true }); // to what was clicked in the viewer
+  });
 
   // ---- the robots changed ---------------------------------------------------------------------------------
   robots.addEventListener('list', () => updateEditorChrome());
@@ -819,7 +976,10 @@ export function createModel(app) {
   robots.addEventListener('meshes', (ev) => {
     if (ev.detail !== robots.active) return;
     updateFooter();
+    updateViewerNote();
     applyEditorTarget();
+    materials.render(); // which meshes have their own colors
+    meshColors.render();
     masses.render();
     inertias.render();
   });
@@ -838,6 +998,7 @@ export function createModel(app) {
   // ---- the 3D view -------------------------------------------------------------------------------------------
   const view = {
     onClick(pick) {
+      if (robots.file) return;
       if (!pick) {
         // Click on empty space: drop the editor outline.
         viewer.setFocus([]);
@@ -865,6 +1026,7 @@ export function createModel(app) {
     collisions,
     masses,
     tools,
+    debug,
     setup() {
       setupJointControls();
       setupLayout();
@@ -881,7 +1043,20 @@ export function createModel(app) {
       showParts();
     },
     applyEditorTarget,
-    setDark: (dark) => editor.setDark(dark),
+    setDark(dark) {
+      editor.setDark(dark);
+      textFile.setDark(dark);
+    },
+    /** For the file list (app/explorer.js). */
+    files: {
+      onUrdf() {
+        textFile.close();
+        meshFile.close();
+      },
+      onText: openText,
+      onMesh: meshFile.openPath,
+      openPath: () => textFile.path() || meshFile.path(),
+    },
     updateEditorChrome,
     flush: flushParse,
   };

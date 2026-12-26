@@ -1,12 +1,14 @@
-// The Materials tab: every material in the URDF, its colour, texture and the parts that use it.
+// The Materials tab: every material in the URDF, its color, texture and the parts that use it.
 import { colorPicker } from '../app/color-picker.js';
+import { reviewGroups } from '../app/combine.js';
 import { $, esc } from '../app/dom.js';
+import { groupBy } from '../app/mesh-colors.js';
 
 const byte = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0');
-const toHex = (rgba) => `#${rgba.slice(0, 3).map(byte).join('')}`;
-const fromHex = (hex) => [1, 3, 5].map((i) => +(parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3));
+export const toHex = (rgba) => `#${rgba.slice(0, 3).map(byte).join('')}`;
+export const fromHex = (hex) => [1, 3, 5].map((i) => +(parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3));
 
-const COMMON = ['#ffffff', '#c8c8c8', '#808080', '#303030', '#c73737', '#e8833a', '#f2c230', '#3f9b4f', '#2f74c0', '#7a4fb3'];
+export const COMMON = ['#ffffff', '#c8c8c8', '#808080', '#303030', '#c73737', '#e8833a', '#f2c230', '#3f9b4f', '#2f74c0', '#7a4fb3'];
 
 /** Materials by name, from where they stand in the code (editor.materials()): { name, rgba, texture, defs, uses, defined }. */
 export function groupMaterials(places) {
@@ -27,11 +29,29 @@ export function groupMaterials(places) {
   return out;
 }
 
-/** onEdit(edits, message), onAdd(xml), onReveal(place), preview(uses, hex) */
-export function setupMaterials({ editor, robots, toast, onEdit, onAdd, onReveal, preview }) {
+/** Materials with the same color and no texture: [{ name (what they could all be called), rgba, places, count, members }]. names: that are taken */
+export function sameMaterials(materials, names = materials.keys()) {
+  const all = [...materials.values()];
+  const groups = groupBy(all.filter((m) => m.rgba && !m.texture), (m) => m.rgba.map((v) => +v.toFixed(6)).join(' '));
+  const taken = new Set(names);
+  return [...groups].filter(([, g]) => g.length > 1).map(([rgba, g]) => {
+    let { name } = g.find((m) => m.name && m.defs.some((d) => !d.link)) || g.find((m) => m.name) || {};
+    if (!name) {
+      const base = `color_${toHex(g[0].rgba).slice(1)}`;
+      name = base;
+      for (let n = 2; taken.has(name); n++) name = `${base}_${n}`;
+      taken.add(name);
+    }
+    return { name, rgba, places: g.flatMap((m) => m.places), count: g.length, members: g };
+  });
+}
+
+/** onCombine(groups), onEdit(edits, message), onAdd(xml), onReveal(place), preview(uses, hex) */
+export function setupMaterials({ editor, robots, toast, onCombine, onEdit, onAdd, onReveal, preview }) {
   const el = $('materialList');
   let current = null; // the key of the one that's open
   let materials = new Map();
+  let same = []; // see sameMaterials
   let html = '';
 
   function render() {
@@ -43,9 +63,16 @@ export function setupMaterials({ editor, robots, toast, onEdit, onAdd, onReveal,
     if (e.parseError) return el.classList.add('broken');
     el.classList.remove('broken');
     materials = groupMaterials(editor.materials());
-    const next = [...materials.values()].map((m) => {
+    same = e.readOnly ? [] : sameMaterials(materials);
+    const offer = !same.length ? '' : `<div class="same-colors"><strong>Some materials have the same color</strong>${same.map((g, i) => `<div><i style="background: ${toHex(g.rgba.split(' ').map(Number))}"></i><span>${g.count} materials</span><button type="button" class="btn small" data-combine="${i}" title="See which, and choose">Combine…</button></div>`).join('')}
+      ${same.length > 1 ? '<button type="button" class="btn small" data-combine="all">Go through all of them…</button>' : ''}<p>It looks the same, and one change then colors all of them. You can undo it.</p></div>`;
+    const next = offer + ([...materials.values()].map((m) => {
       const open = m.key === current;
       const uses = m.uses.length;
+      const painted = open && m.uses.some((u) => {
+        const { type, filename } = e.model.links.get(u.link)?.visuals[u.index]?.geometry ?? {};
+        return type === 'mesh' && e.meshLib.get(filename).value?.ownMaterials;
+      });
       return `<section class="material${open ? ' open' : ''}" data-key="${esc(m.key)}">
         <button type="button" class="material-head" aria-expanded="${open}">
           <i style="background: ${m.rgba ? toHex(m.rgba) : 'none'}"></i>
@@ -53,14 +80,15 @@ export function setupMaterials({ editor, robots, toast, onEdit, onAdd, onReveal,
         </button>
         ${open ? `<div class="material-body">
           <div class="param"><span>Name</span><input type="text" data-field="name" aria-label="Name" value="${esc(m.name)}" spellcheck="false" autocomplete="off" /></div>
-          <div class="param picker-row"><span>Colour</span><div class="color-picker"></div></div>
+          <div class="param picker-row"><span>Color</span><div class="color-picker"></div></div>
+          ${painted ? '<p class="param-note">The mesh file has colors of its own. A color you pick here goes over them all in this editor, but other programs may still show the file\'s. To change those, see In the 3D files below.</p>' : ''}
           <div class="param"><span>Opacity</span><input type="text" inputmode="decimal" data-field="alpha" aria-label="Opacity, 0 to 1" title="0 is see-through, 1 is solid" value="${m.rgba ? m.rgba[3] : 1}" /></div>
           <div class="param"><span>Texture</span><input type="text" data-field="texture" aria-label="Texture" value="${esc(m.texture)}" placeholder="none" spellcheck="false" autocomplete="off" /></div>
           ${uses ? `<div class="material-uses">${m.uses.map((u, i) => `<button type="button" data-use="${i}">${esc(u.link)}</button>`).join('')}</div>` : ''}
           <button type="button" class="btn small" data-delete ${uses ? 'disabled title="Parts still use it"' : ''}>Delete</button>
         </div>` : ''}
       </section>`;
-    }).join('') || '<div class="joint-empty">No materials yet.</div>';
+    }).join('') || '<div class="joint-empty">No materials yet.</div>');
     if (next === html) return;
     const focused = el.contains(document.activeElement) ? document.activeElement.dataset.field : null;
     el.innerHTML = html = next;
@@ -92,6 +120,7 @@ export function setupMaterials({ editor, robots, toast, onEdit, onAdd, onReveal,
       onChange(hex) {
         const m = materials.get(key); // the code may have changed since
         if (!m.rgba || toHex(m.rgba) !== hex) change(m, { rgba: [...fromHex(hex), m.rgba?.[3] ?? 1].join(' ') }, 'color');
+        else robots.rebuild(robots.active); // the same again: take the preview off
       },
     });
   }
@@ -121,6 +150,8 @@ export function setupMaterials({ editor, robots, toast, onEdit, onAdd, onReveal,
     }
   });
   el.addEventListener('click', (e) => {
+    const { combine } = e.target.closest('[data-combine]')?.dataset || {};
+    if (combine) return combineSome(combine === 'all' ? same : [same[combine]]);
     const m = opened(e.target);
     if (!m) return;
     if (e.target.closest('.material-head')) {
@@ -130,6 +161,15 @@ export function setupMaterials({ editor, robots, toast, onEdit, onAdd, onReveal,
     } else if (e.target.closest('[data-use]')) onReveal(m.uses[e.target.closest('[data-use]').dataset.use]);
     else if (e.target.closest('[data-delete]')) onEdit(m.places.map((p) => ({ path: p.path, attrs: null })));
   });
+  async function combineSome(groups) {
+    const list = (links) => (links.length > 4 ? `${links.slice(0, 4).join(', ')} and ${links.length - 4} more` : links.join(', '));
+    const picked = await reviewGroups(groups.map(({ rgba, members }) => ({
+      hex: toHex(rgba.split(' ').map(Number)),
+      members: members.map((m) => ({ name: m.name, note: m.uses.length ? `On ${list([...new Set(m.uses.map((u) => u.link))])}` : 'Not used' })),
+    })));
+    const wanted = (picked || []).flatMap((chosen, i) => sameMaterials(new Map(chosen.map((k) => [groups[i].members[k].key, groups[i].members[k]])), materials.keys()));
+    if (wanted.length) onCombine(wanted);
+  }
   $('addMaterial').addEventListener('click', () => {
     let name = 'new_material';
     for (let n = 2; materials.has(name); n++) name = `new_material_${n}`;

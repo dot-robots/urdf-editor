@@ -1,28 +1,44 @@
 # The editor as a web page, without the robot's server: files are opened from, and saved to,
 # the visitor's computer. The site itself keeps nothing.
+# main is the site itself, and every other branch is beside it: /dev is the branch dev. GitHub replaces the whole
+# site each time, so they're all built, always from main, as only main may publish.
 name: Pages
 on:
   push:
-    branches: [main]
+  delete:
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
+permissions: {}
 
 jobs:
-  deploy:
-    if: github.event.repository.has_pages # skipped until Pages is turned on in the repo's settings
+  # Another branch was pushed: have main publish it.
+  ask-main:
+    if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name != 'main'
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event.repository.has_pages # skipped until Pages is turned on in the repo's settings
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the other branches too
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -31,6 +47,24 @@ jobs:
       - run: npm test
       - run: python3 test/server_test.py
       - run: npm run build:website
+      - name: The other branches
+        run: |
+          git for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin | grep -vxE 'HEAD|main' > ../branches || true
+          while IFS= read -r branch; do
+            if [ -e "dist/$branch" ]; then
+              echo "::warning::$branch isn't published: the site has something else with that name"
+              continue
+            fi
+            git worktree add --quiet --detach ../branch "origin/$branch"
+            # One that doesn't build is left out, and the rest is still published.
+            if (cd ../branch && npm ci && npm run build:website) < /dev/null; then
+              mkdir -p "dist/$branch"
+              cp -r ../branch/dist/. "dist/$branch/"
+            else
+              echo "::warning::$branch isn't published: it doesn't build"
+            fi
+            git worktree remove --force ../branch
+          done < ../branches
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

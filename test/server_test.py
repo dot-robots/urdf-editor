@@ -30,6 +30,13 @@ with tempfile.TemporaryDirectory() as tmp:
                 urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/info"); break
             except OSError:
                 time.sleep(0.1)
+        # What's switched off: someone's own file, not the one that comes with every update
+        features = home / ".config" / "dot_urdf_editor" / "features.yaml"
+        if (SERVER.parent.parent / "dist" / "features.yaml").is_file():
+            assert b"pages:" in features.read_bytes()
+        features.parent.mkdir(parents=True, exist_ok=True)
+        features.write_text("tabs: {check: off}")
+        assert ask("GET", "/features.yaml")[1] == b"tabs: {check: off}"
         new = home / "urdf" / "b.urdf"
         assert create(new)[0] == 200 and new.read_bytes() == b"<robot name='a'/>"
         assert create(new, b"<robot name='other'/>")[0] == 409 and b"other" not in new.read_bytes()

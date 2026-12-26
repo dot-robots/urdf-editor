@@ -1,5 +1,19 @@
 import { MeshLibrary, RobotView, parseURDF } from '../../vendor/3dview/engine.js';
 
+/**
+ * Mark the materials that aren't as in the URDF that was opened: a color someone picked shows on a mesh that has its own.
+ * shortcut: a renamed link shows its mesh's own colors again, until renames are tracked.
+ */
+export function markRecolored(model, original) {
+  const look = (v) => JSON.stringify([v.material?.color ?? null, v.material?.texture ?? null]);
+  for (const [name, link] of model.links) {
+    link.visuals.forEach((v, i) => {
+      const was = original.links.get(name)?.visuals[i];
+      if (v.material && was && look(v) !== look(was)) v.material = { ...v.material, recolored: true };
+    });
+  }
+}
+
 const rid = () => Math.random().toString(36).slice(2, 9);
 
 /**
@@ -9,7 +23,7 @@ const rid = () => Math.random().toString(36).slice(2, 9);
  *
  * Events: 'list' (entries/status changed), 'rebuilt' (detail: entry), 'meshes' (detail: entry),
  *         'active', 'save' (something to keep: see app/keep.js), 'removed' (detail: entry), 'adopted' (detail:
- *         entry, changed in another browser), 'disk' (detail: {entry, reloaded}).
+ *         entry, changed in another browser), 'disk' (detail: {entry, reloaded}), 'file' (a 3D file is shown, or not any more).
  */
 export class RobotManager extends EventTarget {
   constructor({ viewer, backend, settings }) {
@@ -19,6 +33,7 @@ export class RobotManager extends EventTarget {
     this.settings = settings; // live reference: { display, respectLimits }
     this.entries = [];
     this.activeId = null;
+    this.file = null; // the RobotView of a 3D file that's shown instead (model/mesh-file.js)
   }
 
   emit(type, detail) {
@@ -178,6 +193,11 @@ export class RobotManager extends EventTarget {
     }
     e.parseError = null;
     if (!e.name) e.name = this.uniqueName(res.model.name, e.id);
+    const first = e.openedText ?? (e.firstText ??= e.savedText ?? e.text);
+    if (first !== e.text) {
+      if (e.first?.text !== first) e.first = { text: first, model: parseURDF(first).model };
+      if (e.first.model) markRecolored(res.model, e.first.model);
+    }
     const view = new RobotView(res.model, e.meshLib, {
       display: this.settings.display,
       respectLimits: this.settings.respectLimits,
@@ -248,11 +268,12 @@ export class RobotManager extends EventTarget {
     }
   }
 
-  /** Only the robot being edited is in the 3D view. */
+  /** Only the robot being edited is in the 3D view, or a 3D file. */
   syncViewer() {
     const solo = this.active;
-    for (const e of this.entries) e.group.visible = e === solo;
-    this.viewer.setRobots(solo?.view ? [solo.view] : []);
+    for (const e of this.entries) e.group.visible = e === solo && !this.file;
+    const view = this.file || solo?.view;
+    this.viewer.setRobots(view ? [view] : []);
   }
 
   /** Put the slider values on a view (untouched joints: 0, within limits). */
@@ -266,6 +287,7 @@ export class RobotManager extends EventTarget {
 
   setDisplay(partial) {
     for (const e of this.entries) e.view?.setDisplay(partial);
+    for (const key of ['opacity', 'heatKeep']) if (key in partial) this.file?.setDisplay({ [key]: partial[key] }); // the rest is about robots
   }
 
   setRespectLimits(on) {

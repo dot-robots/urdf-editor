@@ -1,7 +1,8 @@
-// The collisions card over the 3D view: which parts overlap, and the joint limits that would keep them apart.
+// Collisions in the Check tab: which parts overlap, and the joint limits that would keep them apart.
 import { CollisionCheck, jointLimits } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
-import { fmtJoint, sliderRange } from './joints.js';
+import { sliderRange } from './joints.js';
+import { jointText } from './units.js';
 
 /** onSetLimit(joint, 'lower'|'upper', value); onRanges(ranges): where each joint makes parts collide (see CollisionCheck in 3dview) */
 export function setupCollisions({ viewer, robots, settings, saveSettings, onSetLimit, onRanges }) {
@@ -25,6 +26,8 @@ export function setupCollisions({ viewer, robots, settings, saveSettings, onSetL
     const n = pairs.length;
     $('collisionCount').textContent = n ? `${n} collision${n > 1 ? 's' : ''}` : still && !check.shapes?.size ? `No ${options.shapes === 'visual' ? 'visual' : 'collision'} shapes to check` : 'No collisions';
     $('collisionCard').classList.toggle('has-collisions', n > 0);
+    $('clashCount').textContent = n;
+    $('clashCount').hidden = !n || !options.enabled;
     const pair = current();
     $('collisionList').innerHTML = pairs.map((p) => `<button type="button" class="${p === pair ? 'current' : ''}" data-pair="${esc(keyOf(p))}" title="Look at it">${esc(p.a)} <span>↔</span> ${esc(p.b)}</button>`).join('');
     $('collisionFix').hidden = !pair || !still;
@@ -41,13 +44,9 @@ export function setupCollisions({ viewer, robots, settings, saveSettings, onSetL
     const joint = [chosenJoint, lastJoint, joints[0]].find((j) => joints.includes(j));
     const data = view.joints.get(joint).data;
     const found = check.limitsFor(pair, joint);
-    const show = (v) => {
-      const t = fmtJoint(data, v, settings.degrees);
-      return `${t.text}${t.unit === '°' ? '°' : ` ${t.unit}`}`;
-    };
     const buttons = ['lower', 'upper'].filter((side) => found[side] !== null).map((side) => {
       const value = roundInwards(side, found[side]);
-      return `<button type="button" class="btn small" data-side="${side}" data-value="${value}">Set ${side} limit to ${show(value)}</button>`;
+      return `<button type="button" class="btn small" data-side="${side}" data-value="${value}">Set ${side} limit to ${jointText(data, value)}</button>`;
     });
     let note = 'They start to touch there with the other joints as they are now.';
     if (!jointLimits(data)) note = data.type === 'continuous' ? 'This joint is continuous, so it has no limits.' : 'This joint has no <code>&lt;limit&gt;</code> yet.';
@@ -76,6 +75,7 @@ export function setupCollisions({ viewer, robots, settings, saveSettings, onSetL
 
   function apply() {
     $('collisionCard').hidden = !options.enabled;
+    if (!options.enabled) $('clashCount').hidden = true;
     $('checkCollisions').checked = options.enabled;
     $('collisionJoined').checked = options.joined;
     for (const b of $('collisionShapes').children) b.classList.toggle('active', b.dataset.shapes === options.shapes);
@@ -101,6 +101,9 @@ export function setupCollisions({ viewer, robots, settings, saveSettings, onSetL
 
   return {
     check,
+    show: () => render(true),
+    /** While something else than the robot is in the 3D view. */
+    pause: (on) => check.set({ ...options, enabled: options.enabled && !on }),
     update: (now) => check.update(now),
     moved(joint) {
       if (joint !== lastJoint) chosenJoint = null;

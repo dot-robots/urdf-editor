@@ -1,12 +1,13 @@
-// The masses and inertia cards over the 3D view: what every part has, the ones that can't be right first.
+// Masses and inertia in the Check tab: what every part has, the ones that can't be right first.
 import { formatMass } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
-import { massText, parseMass } from './mass-text.js';
+import { isViewer } from '../app/pages.js';
+import { densityText, lengthText, massText, numberText, decimalsOf, parseMass, shown, unitOf } from './units.js';
 
 const PROBLEMS = {
   missing: () => 'No mass',
-  light: (m) => `Very light for its size (${Math.round(m.density)} kg/m³)`,
-  heavy: (m) => `Very heavy for its size (${Math.round(m.density).toLocaleString('en')} kg/m³)`,
+  light: (m) => `Very light for its size (${densityText(m.density)})`,
+  heavy: (m) => `Very heavy for its size (${densityText(m.density)})`,
 };
 
 /** onMass(link, kg): a mass was typed in */
@@ -24,9 +25,9 @@ export function setupMasses({ robots, settings, toast, onPick, onMass }) {
     $('massCard').classList.toggle('has-problems', wrong > 0);
     const { readOnly, parseError } = robots.active;
     const { mass, link } = list.contains(document.activeElement) ? document.activeElement.dataset : {}; // where Tab went
-    list.innerHTML = parts.map(([name, m]) => `<div class="mass-row ${m.problem || ''}"><button type="button" data-link="${esc(name)}" title="${m.density ? `About ${Math.round(m.density).toLocaleString('en')} kg/m³. ` : ''}Click to find it in the code">
+    list.innerHTML = parts.map(([name, m]) => `<div class="mass-row ${m.problem || ''}"><button type="button" data-link="${esc(name)}" data-find="link" title="${m.density ? `About ${densityText(m.density)}. ` : ''}Click to select it">
       <i style="background: ${robots.active.view.massColors.get(name)}"></i><span>${esc(name)}${m.problem ? `<small>${PROBLEMS[m.problem](m)}</small>` : ''}</span></button>
-      <input type="text" data-mass="${esc(name)}" value="${massText(m.mass)}" placeholder="add mass" title="Its mass: type one in g or kg" aria-label="Mass of ${esc(name)}" spellcheck="false" autocomplete="off" ${readOnly || parseError ? 'disabled' : ''} /></div>`).join('');
+      <input type="text" data-mass="${esc(name)}" value="${massText(m.mass)}" placeholder="${isViewer() ? '' : 'add mass'}" title="Its mass: type one, in g, kg, lb or oz" aria-label="Mass of ${esc(name)}" spellcheck="false" autocomplete="off" ${readOnly || parseError || isViewer() ? 'disabled' : ''} /></div>`).join('');
     if (mass || link) [...list.querySelectorAll('input, button')].find((o) => (mass ? o.dataset.mass === mass : o.dataset.link === link))?.focus();
   }
   list.addEventListener('click', (e) => {
@@ -38,7 +39,7 @@ export function setupMasses({ robots, settings, toast, onPick, onMass }) {
     const kg = parseMass(target.value, before);
     if (kg === null) {
       target.value = before; // it can't be left out
-      return toast('A mass has to be above 0, in g or kg.', true);
+      return toast('A mass has to be above 0, in g, kg, lb or oz.', true);
     }
     // Later, when Tab has gone to the next field: the list is made again.
     if (kg !== parseMass(before)) setTimeout(() => onMass(target.dataset.mass, kg));
@@ -70,8 +71,8 @@ export function setupInertias({ robots, settings, onPick }) {
     const wrong = parts.filter(([, p]) => p.problem).length;
     $('inertiaNote').textContent = `${wrong ? `${wrong} part${wrong > 1 ? 's' : ''} to check. ` : ''}Each box is as heavy and as hard to turn as its part, so it should be about as big.`;
     $('inertiaCard').classList.toggle('has-problems', wrong > 0);
-    $('inertiaList').innerHTML = parts.map(([name, { moments, size, problem }]) => `<button type="button" data-link="${esc(name)}" class="${problem ? (moments ? 'light' : 'missing') : ''}" title="Click to edit it">
-      <span>${esc(name)}${problem ? `<small>${INERTIA_PROBLEMS[problem]}</small>` : ''}${moments ? `<em title="About its own axes, through its centre of mass">${moments.map(short).join(' · ')} kg·m²</em>` : ''}</span>${size ? `<b title="The box">${size.map((v) => Math.round(v * 1000)).join(' × ')} mm</b>` : ''}</button>`).join('');
+    $('inertiaList').innerHTML = parts.map(([name, { moments, size, problem }]) => `<button type="button" data-link="${esc(name)}" data-find="link" class="${problem ? (moments ? 'light' : 'missing') : ''}" title="Click to select it">
+      <span>${esc(name)}${problem ? `<small>${INERTIA_PROBLEMS[problem]}</small>` : ''}${moments ? `<em title="About its own axes, through its center of mass">${moments.map((v) => (decimalsOf('inertia') === undefined ? short(Number(shown('inertia', v))) : numberText('inertia', v))).join(' · ')} ${unitOf('inertia').name}</em>` : ''}</span>${size ? `<b title="The box">${size.map((v) => +parseFloat(lengthText(v, true)).toPrecision(3)).join(' × ')} ${lengthText(0, true).split(' ')[1]}</b>` : ''}</button>`).join('');
   }
   $('inertiaList').addEventListener('click', (e) => {
     const b = e.target.closest('[data-link]');

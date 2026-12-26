@@ -9,8 +9,8 @@ import { MeshLibrary } from '../../vendor/3dview/engine.js';
 import { SAMPLES } from '../samples/index.js';
 import { keepUpload, loadUpload } from './storage.js';
 
-/** onAdded() refreshes the lists that show robots. */
-export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
+/** onAdded() refreshes the lists that show robots. files: { onUrdf, onText, onMesh, openPath }, see explorer.js */
+export function setupAddRobots({ robots, viewer, backend, toast, onAdded, files }) {
   async function addRobot(def, opts = {}) {
     const e = await robots.add({ ...def }, opts);
     if (!e.view) e.frameOnLoad = true; // frame it once it first builds
@@ -156,8 +156,10 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded }) {
 
   setupExplorer({
     robots,
+    ...files,
     async onOpen(path) {
       const { upload, meshLib } = robots.active;
+      files.onUrdf();
       if (path === meshLib.urdfPath) return;
       const already = robots.entries.find((e) => e.upload === upload && e.meshLib.urdfPath === path);
       if (already) return robots.setActive(already.id);

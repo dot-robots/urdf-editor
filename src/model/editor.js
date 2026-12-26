@@ -6,6 +6,7 @@ import { xml } from '@codemirror/lang-xml';
 import { HighlightStyle, syntaxHighlighting, indentUnit, syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import { lintGutter, setDiagnostics, openLintPanel } from '@codemirror/lint';
 import { tags as t } from '@lezer/highlight';
+import { redrawFields, unitFields } from './unit-fields.js';
 
 // URDF schema for tag/attribute autocompletion.
 const originEl = { name: 'origin', attributes: ['xyz', 'rpy'] };
@@ -51,6 +52,13 @@ const lightHighlight = HighlightStyle.define([
   { tag: t.comment, color: '#8a8a8a', fontStyle: 'italic' },
   { tag: t.processingInstruction, color: '#8a8a8a' },
   { tag: t.content, color: '#000' },
+  // Not in a URDF, but in the other files (languages.js)
+  { tag: [t.keyword, t.heading, t.typeName], color: '#c73737', fontWeight: '600' },
+  { tag: [t.atom, t.propertyName, t.definition(t.variableName), t.standard(t.variableName)], color: '#7a3e9d' },
+  { tag: [t.number, t.bool], color: '#2b7a4b' },
+  { tag: [t.special(t.string), t.link], color: '#2a6f97' },
+  { tag: t.meta, color: '#8a8a8a' },
+  { tag: t.strong, fontWeight: '700' },
 ]);
 
 const darkHighlight = HighlightStyle.define([
@@ -62,6 +70,13 @@ const darkHighlight = HighlightStyle.define([
   { tag: t.comment, color: '#8a8a8a', fontStyle: 'italic' },
   { tag: t.processingInstruction, color: '#8a8a8a' },
   { tag: t.content, color: '#eee' },
+  // Not in a URDF, but in the other files (languages.js)
+  { tag: [t.keyword, t.heading, t.typeName], color: '#ff7a7a', fontWeight: '600' },
+  { tag: [t.atom, t.propertyName, t.definition(t.variableName), t.standard(t.variableName)], color: '#cfa6f0' },
+  { tag: [t.number, t.bool], color: '#86d3a2' },
+  { tag: [t.special(t.string), t.link], color: '#7cc4ec' },
+  { tag: t.meta, color: '#8a8a8a' },
+  { tag: t.strong, fontWeight: '700' },
 ]);
 
 const common = {
@@ -115,7 +130,7 @@ const darkTheme = EditorView.theme(
   { dark: true },
 );
 
-const themeFor = (dark) => [dark ? darkTheme : lightTheme, syntaxHighlighting(dark ? darkHighlight : lightHighlight)];
+export const themeFor = (dark) => [dark ? darkTheme : lightTheme, syntaxHighlighting(dark ? darkHighlight : lightHighlight)];
 
 // Briefly highlight a line after "jump to definition".
 const flashEffect = StateEffect.define();
@@ -158,7 +173,7 @@ const focusField = StateField.define({
   provide: (f) => EditorView.decorations.from(f),
 });
 
-// Each link's block in the colour its part has in 3D.
+// Each link's block in the color its part has in 3D.
 const partsEffect = StateEffect.define();
 const partsField = StateField.define({
   create: () => Decoration.none,
@@ -170,7 +185,7 @@ const partsField = StateField.define({
   provide: (f) => EditorView.decorations.from(f),
 });
 
-/** @param colors Map of link name -> CSS colour */
+/** @param colors Map of link name -> CSS color */
 function partLines(state, colors) {
   const robot = fullTree(state).topNode.getChildren('Element').find((el) => elementInfo(state, el)?.tag === 'robot');
   const lines = [];
@@ -316,7 +331,7 @@ const sameTarget = (a, b) => (!a && !b) || (a && b && a.kind === b.kind && a.nam
  * The URDF editor. One EditorView; each robot keeps its own EditorState (so undo history
  * survives switching between robots) created with `createState`.
  */
-export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, dark = false }) {
+export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, onProblem = () => {}, dark = false }) {
   let flashTimer = null;
   let cursorTimer = null;
   let silent = false; // swapping documents shouldn't count as an edit
@@ -351,6 +366,7 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
     flashField,
     focusField,
     partsField,
+    unitFields,
     EditorView.updateListener.of((u) => {
       if (u.docChanged && !silent) onChange(u.state.doc.toString());
       if (silent) return;
@@ -378,6 +394,9 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
 
   /** An edit from outside the code: a step of its own to undo, whatever was typed just before. */
   const change = (changes) => view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: 'input' });
+
+  view.dom.addEventListener('unit-change', (e) => change([e.detail]));
+  view.dom.addEventListener('unit-problem', (e) => onProblem(`"${e.detail}" doesn't fit there. It has to be as many numbers as there were.`));
 
   /** Scroll to a line and light it up for a moment. */
   const flashLine = (pos, selection) => {
@@ -463,6 +482,24 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
       flashLine(Math.min(changes[0].from, view.state.doc.length));
       return true;
     },
+    /** Give all these places ([{ path, link? }], see materials) one material, defined once. groups: [{ name, rgba, places }]. One step to undo. */
+    combineMaterials(groups) {
+      const { state } = view;
+      const changes = [];
+      let added = '';
+      for (const { name, rgba, places } of groups) {
+        const own = places.find((p) => !p.link && p.name === name && p.rgba !== undefined);
+        for (const p of places) {
+          if (p === own) continue;
+          const el = findElement(state, p.path);
+          changes.push(p.link ? { from: el.from, to: el.to, insert: `<material name="${name}"/>` } : removal(state, el.from, el.to));
+        }
+        if (!own) added += `  <material name="${name}">\n    <color rgba="${rgba}"/>\n  </material>\n`;
+      }
+      if (added) changes.push({ from: findElement(state, []).getChild('CloseTag').from, insert: added });
+      change(changes);
+      return true;
+    },
     /** Change elements' attributes ([{ path, attrs }], see elementChanges), as one step to undo, and show where. */
     edit(edits) {
       const changes = edits.flatMap((x) => elementChanges(view.state, x));
@@ -506,7 +543,7 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
     redo: () => redo(view),
     undoDepth: () => undoDepth(view.state),
     canRedo: () => redoDepth(view.state) > 0,
-    /** Colour each link's block (Map of link name -> CSS colour), or null for none. */
+    /** Color each link's block (Map of link name -> CSS color), or null for none. */
     setPartColors(colors) {
       view.dispatch({ effects: partsEffect.of(colors ? partLines(view.state, colors) : []) });
     },
@@ -524,6 +561,8 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
       const from = value.from + 1 + (word?.index ?? 0);
       api.reveal(from, from + (word?.[0] ?? text).length);
     },
+    /** The units changed. */
+    refreshUnits: () => redrawFields(view),
     openDiagnostics: () => openLintPanel(view),
     /** What the cursor is on right now. */
     target: () => targetAt(view.state, view.state.selection.main.head),
@@ -531,6 +570,8 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
       lastTarget = null;
       view.dispatch({ effects: focusEffect.of(null) });
     },
+    /** Scroll to a place and flash its line. The cursor stays where it is. */
+    show: (pos) => flashLine(Math.min(pos, view.state.doc.length)),
     /** Select a range, scroll it to the middle and flash its line. */
     reveal(from, to) {
       const len = view.state.doc.length;

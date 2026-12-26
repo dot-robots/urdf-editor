@@ -1,0 +1,206 @@
+// One 3D file in the 3D view instead of the robot, with the side panel about it: where its origin is, and what's in it.
+import { DEFAULT_DISPLAY, RobotView, loadedColors, parseURDF, robotMeshes } from '../../vendor/3dview/engine.js';
+import { $, esc } from '../app/dom.js';
+import { has } from '../app/features.js';
+import { extOf } from '../app/package-files.js';
+import { isViewer, onPage } from '../app/pages.js';
+import { bytes, heatLegend, meshHints } from './debug.js';
+import { setupHiddenFaces } from './hidden-faces.js';
+import { angleText, lengthText, onUnits } from './units.js';
+
+const KINDS = { stl: 'STL', dae: 'Collada', obj: 'OBJ', gltf: 'glTF', glb: 'glTF, binary', ply: 'PLY', '3mf': '3MF', step: 'STEP', stp: 'STEP', iges: 'IGES', igs: 'IGES', brep: 'BREP', brp: 'BREP' };
+
+/** onCode({ link, kind, index }): show where it's used. onText(path). onShow(filename or null). onReady(): it's drawn. onEdit(path, content): change it */
+export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText, onShow, onReady, onEdit }) {
+  const group = viewer.addGroup('file');
+  let wire = 'off';
+  let shown = null; // { filename, use, view, entry, scale, look, framed }
+  let before = null; // where the camera was
+  let noTabs = false;
+
+  const three = (v) => v.map((x) => lengthText(x, true).split(' ')[0]).join(' · ');
+  const unit = () => lengthText(0, true).split(' ')[1];
+  /** Every place the file is used in: { link, kind, index, origin, scale }. */
+  function usesOf(filename) {
+    const out = [];
+    for (const [link, { visuals, collisions }] of robots.active.model?.links || []) {
+      for (const [kind, shapes] of [['visual', visuals], ['collision', collisions]]) {
+        shapes.forEach((s, index) => s.geometry?.type === 'mesh' && s.geometry.filename === filename && out.push({ link, kind, index, origin: s.origin, scale: s.geometry.scale, color: s.material?.color }));
+      }
+    }
+    return out;
+  }
+
+  function details() {
+    if (!shown) return;
+    const { filename, view, scale } = shown;
+    const entry = view.meshLib.get(filename);
+    const rec = view.meshLib.fileOf(filename);
+    $('meshName').textContent = filename.split('/').pop();
+    $('meshPath').textContent = rec?.path || filename;
+    $('meshText').hidden = !rec || !robots.active.upload;
+    if (entry.state !== 'ok') {
+      $('meshFacts').innerHTML = entry.state === 'error' ? `<p class="problem">${esc(entry.error)}</p>` : '<p>Loading…</p>';
+      return;
+    }
+    heatLegend($('meshHeatLegend'), view);
+    const [info] = robotMeshes(view);
+    const uses = usesOf(filename);
+    const box = view.visualBounds();
+    const real = ['x', 'y', 'z'].map((k) => [box.min[k], box.max[k]]);
+    const size = real.map(([a, b]) => b - a);
+    const middle = real.map(([a, b]) => (a + b) / 2);
+    const inside = real.every(([a, b]) => a <= 1e-9 && b >= -1e-9);
+    const colors = loadedColors(entry.value);
+    const listed = !isViewer() && has('tabs.materials') && (colors.length || entry.value.geometry?.hasColors); // under this, to change them
+    const scaled = scale.some((s) => s !== 1);
+    const rows = [
+      ['Origin', `${inside ? 'Inside the box around the part' : 'Outside the part'}`, 'The file’s own 0, 0, 0: where the axes are. The URDF places the part by this point'],
+      ['Middle of the part', `${three(middle)} ${unit()}`, 'From the origin: x · y · z'],
+      ['From', `${three(real.map(([a]) => a))} ${unit()}`, 'The lowest x · y · z in it'],
+      ['To', `${three(real.map(([, b]) => b))} ${unit()}`, 'The highest x · y · z in it'],
+      ['Size', `${three(size)} ${unit()}`, 'x · y · z'],
+      scaled && ['Numbers in the file', `${size.map((v, i) => +(v / Math.abs(scale[i] || 1)).toPrecision(5)).join(' · ')}`, 'Its size before the scale in the URDF'],
+      scaled && ['Scale', scale.join(' · '), 'In the URDF'],
+      entry.value.up && ['Up in the file', entry.value.up.toUpperCase(), 'As ROS does, it isn’t turned: what the file calls x, y and z are the part’s x, y and z'],
+      ['Kind', `${KINDS[extOf(filename)] || extOf(filename)}${info.bytes ? `, ${bytes(info.bytes)}` : ''}`],
+      ['Triangles', info.triangles.toLocaleString('en')],
+      ['Corners', info.corners.toLocaleString('en')],
+      info.pieces > 1 && ['Pieces', info.pieces, 'Each is drawn separately'],
+      info.textures.length && ['Pictures', info.textures.map((t) => `${t.width} × ${t.height}`).join(', ')],
+      !listed && ['Colors', colors.length ? colors.slice(0, 12).map((c) => `<i style="background: ${c.hex}" title="${esc(c.name || c.hex)}"></i>`).join('') + (colors.length > 12 ? ` and ${colors.length - 12} more` : '') : entry.value.geometry?.hasColors ? 'On every corner' : 'None: the URDF gives it one'],
+    ].filter(Boolean);
+    $('meshFacts').innerHTML = `<dl>${rows.map(([k, v, why]) => `<dt${why ? ` title="${why}"` : ''}>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+      ${meshHints(info.collision.length ? info : { ...info, collision: uses.filter((u) => u.kind === 'collision') }).map((h) => `<p class="hint">${h}</p>`).join('')}
+      <h4>Used by</h4>${uses.length ? `<div class="mesh-uses">${uses.map((u, i) => `<button type="button" data-use="${i}" title="Go to this part"><b>${esc(u.link)}</b> <small>${u.kind}</small>
+        <em>Placed at ${three(u.origin.xyz)} ${unit()}, turned ${u.origin.rpy.map((a) => angleText(a)).join(' · ')}</em></button>`).join('')}</div>` : '<p>No part uses it.</p>'}`;
+  }
+
+  /** The scale and color the URDF gives it, where it was opened from or else the first time it's used. */
+  function given({ filename, use }) {
+    const uses = usesOf(filename);
+    const { value } = robots.active.meshLib.get(filename);
+    const { scale = [1, 1, 1], color } = uses.find((u) => use && u.link === use.link && u.kind === use.kind && u.index === use.index) || uses[0] || {};
+    return { scale, color: value && !value.ownMaterials && !value.geometry?.hasColors && color ? color : null };
+  }
+  /** Draws it, also again when it was changed. */
+  function build() {
+    hidden.stop();
+    const { filename, view: old } = shown;
+    const { meshLib } = robots.active;
+    const look = given(shown);
+    const { scale, color } = look;
+    const name = esc(filename.split('/').pop());
+    const { model } = parseURDF(`<robot name="${name}"><link name="${name}"><visual><geometry><mesh filename="${esc(filename)}" scale="${scale.join(' ')}"/></geometry>${color ? `<material name="given"><color rgba="${color.join(' ')}"/></material>` : ''}</visual></link></robot>`);
+    const view = new RobotView(model, meshLib, { display: { ...DEFAULT_DISPLAY, opacity: settings.display.opacity, heatKeep: settings.display.heatKeep, density: $('meshHeat').checked, wire, joints: false, limits: false, names: false, frames: false, connections: false } });
+    Object.assign(shown, { view, scale, look: JSON.stringify(look), entry: meshLib.get(filename) });
+    group.add(view.root);
+    robots.file = view;
+    robots.syncViewer();
+    old?.dispose();
+    details();
+    view.ready.then(() => {
+      if (shown?.view !== view) return;
+      if (JSON.stringify(given(shown)) !== shown.look) return build(); // now that it's known if it has colors itself
+      viewer.updateGround();
+      if (!shown.framed) viewer.frame(true);
+      shown.framed = true;
+      details();
+      onReady();
+    });
+  }
+
+  /** filename: as in the URDF. use: { link, kind, index }, the place it was opened from */
+  function open(filename, use = null) {
+    if (!shown) {
+      before = viewer.cameraView;
+      noTabs = $('sidePanel').classList.contains('no-features'); // features.yaml has none, but this is asked for
+    }
+    hidden.stop();
+    shown?.view.dispose();
+    shown = { filename, use };
+    document.documentElement.dataset.meshOpen = '';
+    $('meshPage').hidden = false;
+    $('sidePanel').classList.remove('no-features');
+    $('layout').dataset.sheet = 'right'; // on a phone
+    build();
+    viewer.frame(true);
+    changed();
+    $('meshPage').scrollTop = 0;
+    $('meshClose').focus({ preventScroll: true });
+  }
+  function close() {
+    if (!shown) return;
+    hidden.stop();
+    shown.view.dispose();
+    shown = robots.file = null;
+    robots.syncViewer();
+    delete document.documentElement.dataset.meshOpen;
+    $('meshPage').hidden = true;
+    $('sidePanel').classList.toggle('no-features', noTabs);
+    viewer.flyTo(before.position, before.target, true);
+    changed();
+  }
+  function changed() {
+    onShow(shown?.filename ?? null);
+    robots.emit('file');
+    robots.emit('list'); // which file is marked there
+  }
+  robots.addEventListener('active', close); // it's the other robot's
+  robots.addEventListener('rebuilt', ({ detail: e }) => {
+    if (!shown || e !== robots.active) return;
+    if (e.meshLib.get(shown.filename) !== shown.entry || JSON.stringify(given(shown)) !== shown.look) build();
+    else details();
+  });
+  onPage(details);
+  onUnits(details);
+
+  function draw(next) {
+    wire = next;
+    for (const b of $('meshWire').children) {
+      b.classList.toggle('active', b.dataset.wire === wire);
+      b.setAttribute('aria-pressed', b.dataset.wire === wire);
+    }
+    // What's to be deleted is red: the rest is faint then, and without other colors.
+    const { on } = hidden;
+    hidden.wires = wire !== 'off';
+    $('meshHeat').closest('.mesh-heat').classList.toggle('off', on);
+    shown?.view.setDisplay({ wire, density: $('meshHeat').checked && !on, opacity: on ? 0.15 : settings.display.opacity });
+    heatLegend($('meshHeatLegend'), shown?.view);
+  }
+  const hidden = setupHiddenFaces({ group, toast, onEdit, onLook: () => draw(wire), current: () => ({ view: shown.view, ms: shown.entry.ms || 0, file: robots.active.upload?.entries.find((x) => x.path === path()) }) });
+  $('meshWire').addEventListener('click', ({ target }) => target.dataset.wire && draw(target.dataset.wire));
+  $('meshHeat').addEventListener('change', (e) => draw(e.target.checked && wire === 'plain' ? 'colors' : wire));
+  draw(wire);
+  $('meshClose').addEventListener('click', close);
+  $('meshFacts').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-use]');
+    if (!b) return;
+    const u = usesOf(shown.filename)[b.dataset.use];
+    close();
+    onCode(u);
+  });
+  $('meshText').addEventListener('click', () => {
+    onText(path());
+  });
+  /** Its place in the files it was opened with, if any. */
+  function path() {
+    const file = shown && shown.view.meshLib.fileOf(shown.filename)?.file;
+    return file && robots.active?.upload?.entries.find((x) => x.file === file)?.path;
+  }
+
+  return {
+    open,
+    close,
+    path,
+    /** One step back. */
+    escape: () => hidden.stop() || close(),
+    /** One of the files it was opened with, by its path there. */
+    openPath(path) {
+      const { model, meshLib, upload } = robots.active;
+      const { file } = upload.entries.find((x) => x.path === path);
+      const names = [...(model?.links.values() || [])].flatMap((l) => [...l.visuals, ...l.collisions]).map((s) => s.geometry).filter((g) => g?.type === 'mesh').map((g) => g.filename);
+      open(names.find((n) => meshLib.fileOf(n)?.file === file) || path);
+    },
+  };
+}

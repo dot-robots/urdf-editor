@@ -419,9 +419,24 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith("/api/"):
             return self.api("GET", path)
+        if path == "/features.yaml" and self.features_path.is_file():
+            return self.send_features()
         if not (self.web_root / "index.html").is_file():
             return self.send_error_json(503, f"editor not built: run 'npm run build' (looked in {self.web_root})")
         return super().do_GET()
+
+    @property
+    def features_path(self):
+        return self.config.path.with_name("features.yaml")
+
+    def send_features(self):
+        body = self.features_path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_HEAD(self):
         if urlparse(self.path).path.startswith("/api/"):
@@ -582,12 +597,21 @@ def main():
     Handler.read_only = args.read_only
     Handler.quiet = args.quiet
 
+    # Someone's own copy: the one in the web root is replaced by every update.
+    features = Handler.config.path.with_name("features.yaml")
+    if not args.read_only and not features.exists() and (Handler.web_root / "features.yaml").is_file():
+        try:
+            atomic_write(features, (Handler.web_root / "features.yaml").read_bytes())
+        except OSError as exc:
+            print(f"! could not make {features}: {exc}", file=sys.stderr)
+
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     httpd.daemon_threads = True
     shown = "localhost" if args.host in ("0.0.0.0", "::") else args.host
     print(f"Dot Robots URDF editor on http://{shown}:{args.port}")
     print(f"  web root : {Handler.web_root}{'' if (Handler.web_root / 'index.html').is_file() else '  (missing: run npm run build)'}")
     print(f"  config   : {Handler.config.path}")
+    print(f"  features : {features}")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

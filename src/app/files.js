@@ -92,7 +92,7 @@ function zipAttributes(data) {
  * @returns {Promise<{name: string, content: Blob|File}>}
  */
 export async function packUpload({ entries, zips }, edits) {
-  if (entries.length === 1 && !zips.length) {
+  if (entries.length === 1 && !zips.length && !(edits.size && entries[0].edited)) {
     const [path, text] = [...edits][0] || [entries[0].path, null];
     return { name: path.split('/').pop(), content: text === null ? entries[0].file : new Blob([text]) };
   }
@@ -103,6 +103,7 @@ export async function packUpload({ entries, zips }, edits) {
     for (const [name, content] of Object.entries(await run(unzip, data))) files[z.folder + name] = [content, attributes.get(name) || {}];
   }
   const loose = entries.filter((e) => !e.zipped);
+  for (const { path, file } of entries.filter((e) => e.zipped && e.edited)) files[path] = [await bytes(file), { ...files[path]?.[1], mtime: file.lastModified }];
   for (const { path, file } of loose) files[path] = [await bytes(file), { mtime: file.lastModified }];
   for (const [path, text] of edits) files[path] = [strToU8(text), { ...files[path]?.[1], mtime: Date.now() }];
 

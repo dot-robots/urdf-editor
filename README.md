@@ -3,6 +3,13 @@ Dot Robots URDF editor: write and check a robot's URDF in the browser, with the 
 next to the code and its joints on sliders. Watching robots move from MQTT, with sensor
 displays, is the [viewer](https://github.com/dot-robots/viewer), a separate tool.
 
+## Two pages
+The switch at the top, or `#viewer` and `#editor` in the address. They share what's open: the robot, its edits and its pose.
+- **Viewer:** look at a robot and move it. A large 3D view, joints, the TF tree, measuring, **Section**, and
+  **Performance** (in the **Check** tab). Nothing there changes the URDF.
+- **Editor:** everything that does: the code and the other files, the Edit, TF tree and Materials tabs, **Align**, **Set as home**, saving and downloading.
+  Click a part in the viewer, and the editor opens at its code.
+
 ## Features
 
 **The editor**
@@ -13,13 +20,13 @@ displays, is the [viewer](https://github.com/dot-robots/viewer), a separate tool
   reloads it, or asks first when you have unsaved edits.
 - **Editor ↔ model:** put the cursor on a line and the 3D view outlines what you are
   editing: a `<visual>`, `<collision>` (shown even when collisions are hidden), `<inertial>`
-  (centre-of-mass marker), `<link>`, `<joint>` (axis + limits drawn on top, and the part it
+  (center-of-mass marker), `<link>`, `<joint>` (axis + limits drawn on top, and the part it
   moves), or a top-level `<material>` (every visual using it). Click anything in 3D to
   jump to its definition.
-- **Several URDFs open:** pick one in the drop-down above the code; `×` closes it (the file
+- **Several URDFs open:** pick one in the drop-down at the top; `×` closes it (the file
   stays on disk). The list is saved, so they open every time anyone opens the editor.
-- **Full-colour 3D view** of any URDF: box / cylinder / sphere / capsule primitives and
-  STL, Collada (`.dae`), OBJ, glTF, PLY and 3MF meshes, with URDF materials, textures and the meshes' own colours.
+- **Full-color 3D view** of any URDF: box / cylinder / sphere / capsule primitives and
+  STL, Collada (`.dae`), OBJ, glTF, PLY and 3MF meshes, with URDF materials, textures and the meshes' own colors.
 
 **Joints**
 - **Manual control:** a slider and number box for every joint (mimic joints follow), or
@@ -29,15 +36,20 @@ displays, is the [viewer](https://github.com/dot-robots/viewer), a separate tool
   prismatic. The hovered/dragged joint is drawn on top of the meshes.
 - **Respect joint limits** checkbox. Out-of-range values turn red.
 - **Safety controller:** soft limits are amber on the 3D marker and the slider, with the gains below it.
-  **View → Safety limits** hides all of it. With **Resist past safety limits**, a slider sticks at the
-  soft limit, and goes past it when you pull further.
+  **More → Safety limits** (under the 3D view) hides all of it. With **Resist past safety limits**, a slider sticks at the
+  soft limit for a moment, then catches up with the pointer.
 
-**View**: mesh opacity; show/hide links, joints, frames, limits, collision shapes, names and
-the grid; marker size; dark mode (moon button or `D`).
+**Where things are:** the tools are at the top of the 3D view, one open at a time. What's shown is in the bar under it, the less
+common ones under **More**. **Check** (a tab) finds what's wrong with the robot. **Look from**, under the corner axes, turns the
+camera to a side; **Look at a face** turns it square to the face you click. **Settings** (`U`) has the units, the mouse controls
+(as in FreeCAD, Onshape, Fusion 360 or SolidWorks), dark mode and perspective.
+- **Units** (in **Settings**): shows everything in inches, millimeters, degrees, pounds and so on, in the code too. The code always has the unit after each number.
+  **This is only what you see: saved and downloaded files are always standard URDF (m, rad, kg, N).**
+  Damping, gains, scales and multipliers aren't converted. **Show the original** over the code puts everything in the file's units, and back.
 - **Connections:** a line from each frame to the frames attached to it, with an arrowhead pointing
   at the child.
-- **Part colours:** every part gets a temporary colour of its own, and so does its `<link>` in the
-  code, so you can scroll to a part by its colour. The URDF isn't changed.
+- **Part colors:** every part gets a temporary color of its own, and so does its `<link>` in the
+  code, so you can scroll to a part by its color. The URDF isn't changed.
 
 - **Check collisions:** says which parts overlap, makes them see-through and shows the volume they
   share in red, live as joints move. It checks the visual or the collision shapes. Parts joined
@@ -49,41 +61,67 @@ the grid; marker size; dark mode (moon button or `D`).
 dynamics, safety controller, mimic) and its link (mass, inertia, shapes). It follows what you click in
 3D, in the TF tree or in the code, and writes each change in the URDF.
 
-**Materials** tab: every material, its colour, opacity, texture and the parts that use it, and the ones
-that are used but not defined. A part's material is chosen in the **Edit** tab.
+**Materials** tab: every material, its color, opacity, texture and the parts that use it, and the ones
+that are used but not defined. A part's material is chosen in the **Edit** tab. Materials with the same color can be combined into one:
+you see which first, and can leave any of them out.
+
+**Colors in the 3D files** are listed under the URDF's, for Collada, OBJ (its `.mtl`), glTF, GLB, STEP and 3MF. Changing one
+changes the file. A color you set in the URDF goes over them, for the whole part. PLY's colors on every corner can't be changed,
+and neither can those of a robot opened by its path. Combining the same colors in a file works for Collada, glTF and GLB.
+
+**Deleting hidden triangles:** open a 3D file and choose **Find hidden triangles**. It looks at the part from 400 sides; what can't be
+seen from any of them turns red and the rest faint, or red wires with **Wires** on. Nothing changes until you choose **Delete**, and
+undo brings it back. The slider adds what can barely be seen, such as through a screw hole. It works for STL, Collada and OBJ.
+
+**Other files:** click one in the list over the code. Text files can be edited, and a 3D file opens in the 3D view instead of the
+robot: the side panel then has its origin, size, triangles, colors and the parts that use it, and **‹ Robot** or Esc goes back (also from **Look at the 3D file** in the Edit tab). The usual kinds in a ROS package have colored code
+(XML, YAML, Python, C++, CMake, JSON, shell, Markdown…). A CSV has a **Table** button. A URDF or xacro
+opens as a robot; **text** beside a xacro edits the xacro itself. Changed files are kept with the robot and are in the download.
 
 Over the 3D view:
 
 - **Measure** (`M`): click two faces, edges, corners, round holes, shafts or frames for the distance,
-  its X, Y and Z parts in the world's axes, and the angle. The second one can be a world axis or plane.
+  its X, Y and Z parts in the world's axes, and the angle. The second one can be a world axis or plane: click its button, or click it in the 3D view.
   It follows the joints as they move.
+  **A click picks** says what: faces, edges, corners and holes; frames (all origins are shown, or choose one by its name); whole flat
+  faces; one triangle of the mesh; or the exact spot. **Align** and **Look at a face** have it too.
 - **Align:** click two faces, edges, holes or points (or one, and a world axis or plane) and choose how
   they line up: parallel, perpendicular, or flush / in line / on it. The joints move to get there, as
   little as they can and within their limits, and keep what was lined up before. **Set as home** then
   makes it the new 0. Only joints move: parts that are fixed to each other stay as they are.
+  In **Align**, click a selection in the card to replace it with the next thing you click, × to unselect it, or click it again in 3D.
+- **Lift onto the ground** (Edit tab): moves the robot up until no part is under the ground. Apply it to the URDF, put it back,
+  or close the card to leave it lifted on the screen only: you can go on editing, and the URDF doesn't get the lift.
 - **Section:** cuts through the robot across X, Y or Z. Click a face to put the plane on it,
   at any angle, and drag the plane: it snaps to the parts' frames. What's cut is filled in.
-- **View:** what's drawn. **Masses** colours parts by weight, and points out the ones without a mass or
-  with one that doesn't fit their size (under 50 or over 12,000 kg/m³). Type a new mass in the list to change it. **Inertia**
-  draws a box for each part that is as heavy and as hard to turn: it should be about as big as the part.
-  It points out inertias that are missing, impossible or far off. **Check collisions** also marks in red on
-  the joints' sliders where parts would collide, with the other joints as they are; point at it to see which.
-  **Perspective** can be switched off. **World frame** shows the origin;
-  **View axes** shows the world's directions in a corner, and can be dragged anywhere.
+- **World frame** (under **More**) shows the origin; **View axes** shows the world's directions in a corner, and can be dragged anywhere.
+
+**Check** tab:
+
+- **Collisions** also marks in red on the joints' sliders where parts would collide, with the other joints as they are; point at
+  it to see which.
+- **Masses** colors parts by weight, and points out the ones without a mass or with one that doesn't fit their size (under 50 or
+  over 12,000 kg/m³). Type a new mass in the list to change it.
+- **Inertia** draws a box for each part that is as heavy and as hard to turn: it should be about as big as the part. It points out
+  inertias that are missing, impossible or far off.
+- **3D files** lists each file's triangles, size, memory and load time, and points out the ones that are slow. **Heat map** colors
+  the parts by how close together their triangles are: red is where a mesh is too detailed. **Wires** draws only the edges of the
+  triangles, so you can see into a part; **Colored wires** keep the part's colors, or the heat map's. Both are for the whole robot,
+  and in a 3D file's panel for just that file. Drag the two lines on the color bar
+  to see only the colors between them; **The rest** leaves the others faint.
+- **Performance** shows the frame rate and what's behind it.
 
 **Sliders:** move the pointer onto one and scroll to move it (Shift: fine). One that only passes under the
 pointer while you scroll the page stays as it is. A continuous joint rolls over: hold it past the end and it
-keeps turning.
+keeps turning, bring the pointer back and the thumb is under it again.
 
 **Big robots:** when drawing is slow, detailed meshes are drawn simpler while something moves.
-
-**Mouse** (bottom left): the mouse controls of FreeCAD, Onshape, Fusion 360 or SolidWorks instead.
 
 **Set as home** (Joints tab, or for one joint in the Edit tab): where the joints are now becomes 0. The
 origins, limits, soft limits and mimic offsets change so that nothing else does.
 
 **TF tree** tab: every link under the one it's attached to, with the joint between them. Point at one
-to light it up in 3D, click it to jump to its definition. Drag one onto another to attach it there,
+to light it up in 3D and see it in the code (names in the other tabs do that too), click it to put the cursor there. Drag one onto another to attach it there,
 or to the left to move it out a level at a time, with everything that hangs from it: that changes the joint's `<parent>`, and its `<origin>` so the
 part stays where it is when all joints are at 0. **Undo** and **Redo** (`Ctrl+Z`, `Ctrl+Shift+Z`) go
 through every change to the URDF, typed or dragged, also after the page is reloaded.
@@ -134,6 +172,27 @@ is installed (source your ROS setup before starting the server); they open read-
 > are URDFs (they must contain `<robot>`) and mesh/texture files in the packages they use,
 > and it only writes URDFs that are open in the editor.
 
+### Turning features off
+
+`features.yaml` has a line for every page, tab, tool, switch and row of the hover card, to turn off what someone doesn't need, such
+as a student who only has to look at a simple URDF. It also sets how many decimals each kind of number is shown with. Change it and
+reload the page. With the server it's `~/.config/dot_urdf_editor/features.yaml` (next to `--config`), made at the first start and
+never changed by an update. Without it, and on the website, it's [`public/features.yaml`](public/features.yaml). For only a viewer:
+
+```yaml
+pages:
+  editor: off
+tabs:
+  check: off
+hover card:
+  link:
+    mass: off
+    center of mass: off
+    inertia: off
+```
+
+It keeps things simple, it isn't a lock: someone who knows how can still reach the rest.
+
 ### Without the server
 
 `npm run dev` (or any static copy of `dist/`) still works on its own. The robots are kept in
@@ -157,8 +216,13 @@ and `?sample=dot_rover`.
 Once Pages is on (**Settings → Pages**, source **GitHub Actions**), every push to `main` is tested, built and
 published by `.github/workflows/pages.yml`. There's no editor
 server there: URDFs are opened from the visitor's computer and saved by downloading. The website keeps
-nothing, on a server or in the browser: reloading the page starts again from the example. That's what
+no robots, on a server or in the browser: reloading the page starts again from the example. The browser only remembers
+the mouse controls, the units, and dark or light mode. That's what
 `npm run build:website` makes (`HOSTED` in `src/app/storage.js`).
+
+Every other branch is published beside it, to try before it goes to `main`: branch `dev` is at `/dev`, a branch `new-arm` at `/new-arm`.
+They follow each push, and go away with the branch. A branch has to come from one with this workflow in it. One that doesn't build is
+left out, with a warning in the workflow's run.
 
 For a subdomain: add a DNS record `CNAME <subdomain> dot-robots.github.io` where the domain's DNS is, then set
 the same name under **Settings → Pages → Custom domain** and turn on **Enforce HTTPS**.
@@ -177,7 +241,8 @@ the same name under **Settings → Pages → Custom domain** and turn on **Enfor
 | Jump to a value in the code | click its field or section in the **Edit** tab |
 | Clear the editor outline | click empty space |
 | Fit the robot in view | **Fit** button or `F` |
-| Dark / light mode | moon button or `D` |
+| All shortcuts | **Shortcuts** button or `H` |
+| Dark / light mode | `D`, or in **Settings** |
 | Save URDF to disk | **Save** or `Ctrl+S` |
 | Save under another name | **Save as…** or `Ctrl+Shift+S` |
 
@@ -196,6 +261,12 @@ src/
     settings.js           this browser's settings
     add-robots.js         opening URDFs: by path, files, folders, drag and drop, samples, ?path=, ?urdf=
     files.js, xacro.js, explorer.js  files, folders, zips and ROS packages from this computer
+    package-files.js      changing those files, and undoing that
+    mesh-colors.js        the colors in a 3D file, and writing one back
+    pages.js, help.js     the two pages, the Shortcuts window
+    features.js           what's off in features.yaml (data-feature in index.html)
+    csv.js                reading a CSV
+    mesh-faces.js, mesh-faces-worker.js   a 3D file without some of its triangles
     menus.js, theme.js, view-settings.js, toast.js, tooltip.js, dom.js
   model/
     index.js              the editor, its status and footer, the joints tab, saving
@@ -203,11 +274,13 @@ src/
     joints.js             joint sliders
     tree.js               the TF tree
     params.js             the Edit tab's form
-    materials.js          the Materials tab
-    masses.js, tools.js   the masses, measuring, aligning and section cards
+    materials.js, mesh-colors.js  the Materials tab: the URDF's colors, the 3D files'
+    languages.js          the colors of the code in other files
+    text-file.js, mesh-file.js    another file as text, a 3D file in the 3D view
+    masses.js, tools.js   the masses, and the measuring, aligning and section cards
     home.js               a new home position
-    collisions.js         the collisions card
-  styles/               theme.css (colours, light and dark), base.css, model.css
+    collisions.js         collisions in the Check tab
+  styles/               theme.css (colors, light and dark), base.css, model.css
   scene/robots.js       the open URDFs: loading, saving, file watching
   samples/              bundled sample robots
 vendor/3dview/engine.js  the 3D view and the URDF parser, built from 3dview

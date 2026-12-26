@@ -1,13 +1,25 @@
-// What's kept in this browser. The website (urdf.dot-robots.com, built with --mode website) keeps nothing at all.
+// What's kept in this browser. The website (urdf.dot-robots.com, built with --mode website) keeps no robots, only how
+// someone likes to work: the theme, and what's in PREFERENCES of settings.js.
 
 export const HOSTED = import.meta.env?.MODE === 'website';
 
+export const SETTINGS = 'dot-urdf-editor:settings';
+const KEPT = ['theme', SETTINGS]; // on the website
 const nothing = { getItem: () => null, setItem() {}, removeItem() {} };
-export const storage = HOSTED ? nothing : globalThis.localStorage;
+const preferences = {
+  getItem: (key) => (KEPT.includes(key) ? localStorage.getItem(key) : null),
+  setItem(key, value) {
+    try {
+      if (KEPT.includes(key)) localStorage.setItem(key, value);
+    } catch { /* turned off in this browser */ }
+  },
+  removeItem() {},
+};
+export const storage = HOSTED ? preferences : globalThis.localStorage;
 export const tabStorage = HOSTED ? nothing : globalThis.sessionStorage;
 if (HOSTED) {
   try {
-    localStorage.clear(); // from before it was like this
+    for (const key of Object.keys(localStorage)) if (!KEPT.includes(key)) localStorage.removeItem(key); // from before it was like this
     sessionStorage.clear();
   } catch { /* turned off in this browser: nothing there */ }
 }

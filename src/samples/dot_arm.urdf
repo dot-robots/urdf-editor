@@ -281,7 +281,7 @@
     </visual>
   </link>
 
-  <!-- Tool centre point: a frame with no geometry -->
+  <!-- Tool center point: a frame with no geometry -->
   <joint name="tool_joint" type="fixed">
     <parent link="hand"/>
     <child link="tool_link"/>

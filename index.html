@@ -3,13 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>URDF Editor</title>
+    <title>URDF Viewer and Editor</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script>
       // Apply the saved theme before first paint (no flash).
       try {
         document.documentElement.dataset.theme = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light';
       } catch {}
+      document.documentElement.dataset.view = location.hash === '#viewer' ? 'viewer' : 'editor'; // see pages.js
     </script>
   </head>
   <body>
@@ -17,14 +18,16 @@
       <div class="brand">
         <img src="/logo.png" alt="dot robots" class="brand-logo" />
         <span class="brand-divider"></span>
-        <span class="brand-sub">urdf editor</span>
+        <span class="brand-sub">urdf</span>
       </div>
-      <button class="robot-chip" id="robotChip" title="The robot you're editing">
-        <span class="robot-chip-dot"></span><span id="robotName">no robot</span>
-      </button>
+      <nav class="tabs pages" id="pages" aria-label="Pages">
+        <a href="#viewer" title="Look at the robot and move it. Nothing here changes the URDF">Viewer</a>
+        <a href="#editor" title="Change the URDF">Editor</a>
+      </nav>
+      <select data-feature="top bar.robot list" class="robot-select" id="editorRobot" title="Which robot" aria-label="Which robot"></select>
       <div class="spacer"></div>
 
-      <div class="menu">
+      <div class="menu" data-feature="top bar.open">
         <button class="btn" id="addBtn" aria-haspopup="true">Open<span class="wide-only"> URDF</span> <span class="caret"></span></button>
         <div class="menu-pop" id="addMenu" role="menu">
           <button role="menuitem" data-action="add-path" id="addPathItem">
@@ -44,11 +47,50 @@
           <div class="menu-note">or drop files, folders or zips anywhere</div>
         </div>
       </div>
-      <button class="icon-btn theme-btn" id="themeBtn" title="Dark mode (D)" aria-label="Toggle dark mode">
-        <svg class="icon-moon" viewBox="0 0 16 16" width="17" height="17"><path d="M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
-        <svg class="icon-sun" viewBox="0 0 16 16" width="17" height="17"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3 3l1.1 1.1M11.9 11.9 13 13M3 13l1.1-1.1M11.9 4.1 13 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-      </button>
-      <button class="btn btn-primary" id="downloadBtn" title="What you opened, with your edits in it">Download</button>
+      <div class="menu settings-menu" data-feature="top bar.settings">
+        <button class="btn" id="settingsBtn" aria-haspopup="true" aria-label="Settings" title="Units, mouse controls, dark mode and perspective (U)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 4.500h6M12 4.500h2M2 11.500h2M8 11.500h6M10 2.500a2 2 0 100 4 2 2 0 000-4zM6 9.500a2 2 0 100 4 2 2 0 000-4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="wide-only">Settings</span></button>
+        <div class="menu-pop" id="settingsMenu">
+          <div data-feature="settings.units">
+          <h4>Units</h4>
+          <div class="unit-presets" id="unitPresets" role="group" aria-label="Quick choices">
+            <button type="button" class="btn small" data-preset="inch">Inches</button>
+            <button type="button" class="btn small" data-preset="mm">Millimeters</button>
+            <button type="button" class="btn small" data-preset="urdf" title="As in the file: m, rad, kg">As in URDF</button>
+            <button type="button" class="btn small" data-preset="default" title="m and degrees, and measurements in mm. The code as it is">Usual</button>
+          </div>
+          <div class="unit-choices">
+            <label><span>Length</span><select id="unitLength"><option value="auto">m, measured in mm</option><option value="m">meters</option><option value="cm">centimeters</option><option value="mm">millimeters</option><option value="in">inches</option><option value="ft">feet</option></select></label>
+            <label><span>Angle</span><select id="unitAngle"><option value="deg">degrees</option><option value="rad">radians</option></select></label>
+            <label><span>Mass</span><select id="unitMass"><option value="auto">kg, or g if light</option><option value="kg">kilograms</option><option value="g">grams</option><option value="lb">pounds</option><option value="oz">ounces</option></select></label>
+            <label><span>Torque, force</span><select id="unitForce"><option value="Nm">N·m, N</option><option value="kgfcm">kgf·cm, kgf</option><option value="lbfin">lbf·in, lbf</option></select></label>
+          </div>
+          <label class="check editor-only">
+            <input type="checkbox" id="unitCode" />
+            <span class="checkbox"></span>
+            <span>Also in the URDF code</span>
+          </label>
+          <p class="unit-warning editor-only"><strong>Only what you see changes, not the file.</strong> Saving and downloading always give standard URDF: meters, radians, kilograms and newtons.</p>
+          <p class="editor-only">Damping, gains, scales and multipliers stay as in the file.</p>
+          </div>
+          <div data-feature="settings.decimals">
+          <h4>Numbers</h4>
+          <div class="unit-choices"><label title="In the code and where you change the URDF, numbers always stay whole"><span>Decimals</span><select id="unitDecimals"><option value="auto">usual</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label></div>
+          </div>
+          <div data-feature="settings.mouse controls">
+          <h4>Mouse controls</h4>
+          <select id="navigation" aria-label="Mouse controls"></select>
+          <p id="navHint"></p>
+          </div>
+          <div data-group>
+          <h4>Look</h4>
+          <div class="toggle-grid">
+            <label data-feature="settings.dark mode" class="toggle"><input type="checkbox" id="darkMode" /><span class="switch"></span><span class="toggle-text">Dark mode<small>D</small></span></label>
+            <label data-feature="settings.perspective" class="toggle"><input type="checkbox" id="showPerspective" /><span class="switch"></span><span class="toggle-text">Perspective<small>off: same size near and far</small></span></label>
+          </div>
+          </div>
+        </div>
+      </div>
+      <button data-feature="top bar.download" class="btn btn-primary editor-only" id="downloadBtn" title="What you opened, with your edits in it">Download</button>
     </header>
 
     <main class="layout" id="layout">
@@ -59,23 +101,32 @@
             <svg viewBox="0 0 16 16" width="16" height="16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </nav>
-        <div class="left-page urdf-page" data-lpage="urdf">
+        <div class="left-page urdf-page" id="urdfPage" data-lpage="urdf">
         <div class="pane-head">
-          <select class="robot-select" id="editorRobot" title="Which robot's URDF to edit"></select>
           <button class="icon-btn" id="closeRobot" title="Close this robot (the file stays on disk)" aria-label="Close this robot">
             <svg viewBox="0 0 16 16" width="12" height="12"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
           </button>
           <button class="status" id="status" title="Show problems"></button>
           <div class="spacer"></div>
           <span class="badge" id="roBadge" hidden title="Generated from xacro: edit the .xacro source instead">read-only</span>
-          <button class="btn small" id="saveAsBtn" title="Save under another name and leave the original as it is (Ctrl+Shift+S)">Save as…</button>
-          <button class="btn small btn-primary" id="saveBtn" hidden title="Write the URDF back to its file (Ctrl+S)">Save</button>
+          <button data-feature="panels.save" class="btn small" id="saveAsBtn" title="Save under another name and leave the original as it is (Ctrl+Shift+S)">Save as…</button>
+          <button data-feature="panels.save" class="btn small btn-primary" id="saveBtn" hidden title="Write the URDF back to its file (Ctrl+S)">Save</button>
         </div>
         <div class="editor-banner" id="editorBanner" hidden></div>
-        <details class="files" id="files" open hidden>
+        <details data-feature="panels.files" class="files" id="files" open hidden>
           <summary>Files <span class="count" id="fileCount"></span></summary>
           <div class="file-tree" id="fileTree"></div>
         </details>
+        <div class="editor-banner units-banner" id="unitsBanner" role="note" hidden>
+          <span><b id="unitsShown"></b> <span id="unitsNote">Saved and downloaded files are <b>not</b> in these units: they stay standard URDF (m, rad, kg).</span></span>
+          <button type="button" class="btn small" id="unitsOff">Show the original</button>
+        </div>
+        <div class="file-pane" id="filePane" hidden>
+          <div class="file-head"><button type="button" class="btn small" id="fileBack">‹ URDF</button><strong id="fileName"></strong><button type="button" class="btn small" id="fileAsTable" data-feature="panels.csv table" aria-pressed="false" title="Look at it as a table. The text is where you change it" hidden>Table</button><button type="button" class="btn small" id="fileRevert" title="The file as you opened it">Original</button></div>
+          <p class="param-note" id="fileNote">Changes here are in your download. The robot shown was made from this xacro before: close it and open the xacro again to see them.</p>
+          <div class="editor-host" id="fileHost"></div>
+          <div class="file-table" id="fileTable" tabindex="0" hidden></div>
+        </div>
         <div class="editor-host" id="editorHost"></div>
         <div class="editor-foot" id="editorFoot"></div>
         </div>
@@ -83,63 +134,78 @@
       <div class="splitter" id="splitter" title="Drag to resize"></div>
 
       <section class="viewport" id="viewport">
-        <button class="icon-btn floating expand-editor" id="expandEditor" title="Show the URDF editor">
+        <button data-feature="panels.code" class="icon-btn floating expand-editor" id="expandEditor" title="Show the URDF editor">
           <svg viewBox="0 0 16 16" width="16" height="16"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span>URDF</span>
         </button>
         <div class="hud-top-right">
-          <button class="icon-btn floating" id="measureBtn" title="Measure between faces, edges and points (M)" aria-pressed="false" aria-label="Measure">
+          <button data-feature="tools.measure" class="icon-btn floating" id="measureBtn" title="Measure between faces, edges and points (M)" aria-pressed="false" aria-label="Measure">
             <svg viewBox="0 0 16 16" width="16" height="16"><path d="M1.5 11L11 1.5 14.5 5 5 14.5zM4 8.5l1.5 1.5M6.500 6l1.500 1.500M9 3.500L10.500 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>Measure</span>
           </button>
-          <button class="icon-btn floating" id="alignBtn" title="Line parts up by their faces, edges and holes" aria-pressed="false" aria-label="Align">
+          <button data-feature="tools.align" class="icon-btn floating editor-only robot-only" id="alignBtn" title="Line parts up by their faces, edges and holes" aria-pressed="false" aria-label="Align">
             <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 1.500v13M5 3.500h9v3H5zM5 9.500h5.500v3H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>Align</span>
           </button>
-          <button class="icon-btn floating" id="sectionBtn" title="Cut through the robot to look inside" aria-pressed="false" aria-label="Section view">
+          <button data-feature="tools.section" class="icon-btn floating viewer-only" id="sectionBtn" title="Cut through the robot to look inside" aria-pressed="false" aria-label="Section view">
             <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2.500 2.500h11v11h-11zM8 1v14M8 6l5-3.500M8 10l5.500-4M8 13.500l5.500-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>Section</span>
           </button>
-          <div class="menu view-menu">
-            <button class="icon-btn floating" title="What's shown in 3D" aria-label="View">
-              <svg viewBox="0 0 16 16" width="16" height="16"><path d="M1 8s2.500-4.500 7-4.500S15 8 15 8s-2.500 4.500-7 4.500S1 8 1 8zM8 10a2 2 0 100-4 2 2 0 000 4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span>View</span>
-            </button>
+          <button data-feature="tools.look at a face" class="icon-btn floating" id="faceBtn" title="Look square at a face: then click the face, or a world plane or axis" aria-pressed="false" aria-label="Look at a face">
+            <svg viewBox="0 0 16 16" width="16" height="16"><path class="side" d="M1.500 8.500L6 4.500V11L1.500 15z"/><path d="M1.500 8.500L6 4.500V11L1.500 15zM14.500 3L7.500 7.500M8.200 4.600L7.500 7.500l2.900.500" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Look at a face</span>
+          </button>
+          <button data-feature="tools.fit" class="icon-btn floating" id="fitBtn" title="Fit robots in view (F)">
+            <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Fit</span>
+          </button>
+        </div>
+        <div data-feature="tools.look from" class="look-from" id="lookFrom">
+          <button type="button" id="lookBtn" aria-expanded="false" aria-controls="lookSides" title="Look from the front, the top…"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1.500L13.700 4.700V11.300L8 14.500L2.300 11.300V4.700zM2.300 4.700L8 8L13.700 4.700M8 8V14.500" fill="none" stroke="currentColor" stroke-width="1.300" stroke-linejoin="round"/></svg>Look from</button>
+          <div class="look-sides" id="lookSides" role="group" aria-label="Look from" hidden>
+          <button type="button" data-from="1 0 0" title="Look from the front"><svg viewBox="0 0 16 16" width="20" height="20"><path class="side" d="M2.3 4.7L8 8L8 14.5L2.3 11.3z"/><path d="M8 1.5L13.7 4.7V11.3L8 14.5L2.3 11.3V4.7zM2.3 4.7L8 8L13.7 4.7M8 8V14.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Front</span></button>
+          <button type="button" data-from="-1 0 0" title="Look from the back"><svg viewBox="0 0 16 16" width="20" height="20"><path class="side" d="M8 1.5L13.7 4.7L13.7 11.3L8 8z"/><path d="M8 1.5L13.7 4.7V11.3L8 14.5L2.3 11.3V4.7zM2.3 11.3L8 8L13.7 11.3M8 8V1.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
+          <button type="button" data-from="0 1 0" title="Look from the left"><svg viewBox="0 0 16 16" width="20" height="20"><path class="side" d="M8 1.5L8 8L2.3 11.3L2.3 4.7z"/><path d="M8 1.5L13.7 4.7V11.3L8 14.5L2.3 11.3V4.7zM2.3 11.3L8 8L13.7 11.3M8 8V1.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Left</span></button>
+          <button type="button" data-from="0 -1 0" title="Look from the right"><svg viewBox="0 0 16 16" width="20" height="20"><path class="side" d="M8 8L13.7 4.7L13.7 11.3L8 14.5z"/><path d="M8 1.5L13.7 4.7V11.3L8 14.5L2.3 11.3V4.7zM2.3 4.7L8 8L13.7 4.7M8 8V14.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Right</span></button>
+          <button type="button" data-from="0 0 1" title="Look from the top"><svg viewBox="0 0 16 16" width="20" height="20"><path class="side" d="M8 1.5L13.7 4.7L8 8L2.3 4.7z"/><path d="M8 1.5L13.7 4.7V11.3L8 14.5L2.3 11.3V4.7zM2.3 4.7L8 8L13.7 4.7M8 8V14.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Top</span></button>
+          <button type="button" data-from="0 0 -1" title="Look from the bottom"><svg viewBox="0 0 16 16" width="20" height="20"><path class="side" d="M2.3 11.3L8 8L13.7 11.3L8 14.5z"/><path d="M8 1.5L13.7 4.7V11.3L8 14.5L2.3 11.3V4.7zM2.3 11.3L8 8L13.7 11.3M8 8V1.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Bottom</span></button>
+          </div>
+        </div>
+        <div class="view-bar" data-group role="group" aria-label="Show in 3D">
+          <label class="robot-only" data-feature="shown in 3d.joints" title="Joints: origins and axes"><input type="checkbox" id="showJoints" aria-label="Joints: origins and axes" /><svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 5.5a2.500 2.500 0 100 5 2.500 2.500 0 000-5zM2 8a6 6 0 0110.500-4M12.700 1.500V4.200H10M14 8a6 6 0 01-10.500 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Joints</span></label>
+          <label class="robot-only" data-feature="shown in 3d.frames" title="Frames: the axes of every link"><input type="checkbox" id="showFrames" aria-label="Frames: the axes of every link" /><svg viewBox="0 0 16 16" width="16" height="16"><path d="M5 11V2M5 11h9M5 11l-3.500 3.500M3.500 3.500L5 2l1.500 1.500M12.500 9.500L14 11l-1.500 1.500" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Frames</span></label>
+          <label class="robot-only" data-feature="shown in 3d.names" title="Names: labels in 3D"><input type="checkbox" id="showNames" aria-label="Names: labels in 3D" /><svg viewBox="0 0 16 16" width="16" height="16"><path d="M1.500 7.500V2h5.500l7 7-5.500 5.500zM4.700 5.200h.01" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Names</span></label>
+          <label class="robot-only" data-feature="shown in 3d.lines" title="Connections: lines between the frames"><input type="checkbox" id="showConnections" aria-label="Connections: lines between the frames" /><svg viewBox="0 0 16 16" width="16" height="16"><path d="M3.500 14a1.500 1.500 0 100-3 1.500 1.500 0 000 3zM12.500 5a1.500 1.500 0 100-3 1.500 1.500 0 000 3zM4.600 11.400l6.800-6.800" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Lines</span></label>
+          <label class="robot-only" data-feature="shown in 3d.collision shapes" title="Collision shapes"><input type="checkbox" id="showCollision" aria-label="Collision shapes" /><svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 1.500l5.500 3.200v6.600L8 14.500l-5.500-3.200V4.700zM2.500 4.700L8 8l5.500-3.300M8 8v6.500" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Shapes</span></label>
+          <div class="menu view-menu" data-group>
+            <button type="button" title="What else is shown in 3D" aria-haspopup="true"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 8h.01M8 8h.01M13 8h.01" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg><span>More</span></button>
             <div class="menu-pop">
+              <div class="robot-only" data-group><h4>On the robot</h4>
               <div class="toggle-grid">
-                <label class="toggle"><input type="checkbox" id="showLinks" /><span class="switch"></span><span class="toggle-text">Links<small>visual meshes</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showJoints" /><span class="switch"></span><span class="toggle-text">Joints<small>origins &amp; axes</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showFrames" /><span class="switch"></span><span class="toggle-text">Frames<small>link axes</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showLimits" /><span class="switch"></span><span class="toggle-text">Limits<small>position &amp; range</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showSoftLimits" /><span class="switch"></span><span class="toggle-text">Safety limits<small>soft limits &amp; gains</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showCollision" /><span class="switch"></span><span class="toggle-text">Collision<small>collision shapes</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showNames" /><span class="switch"></span><span class="toggle-text">Names<small>3D labels</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showConnections" /><span class="switch"></span><span class="toggle-text">Connections<small>lines between frames</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showPartColors" /><span class="switch"></span><span class="toggle-text">Part colours<small>matched in the code</small></span></label>
-                <label class="toggle"><input type="checkbox" id="checkCollisions" /><span class="switch"></span><span class="toggle-text">Check collisions<small>also marked on the sliders</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showMasses" /><span class="switch"></span><span class="toggle-text">Masses<small>find missing or odd ones</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showInertias" /><span class="switch"></span><span class="toggle-text">Inertia<small>as boxes, and odd ones</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showGrid" /><span class="switch"></span><span class="toggle-text">Grid<small>ground plane</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showWorld" /><span class="switch"></span><span class="toggle-text">World frame<small>axes at the origin</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showViewAxes" /><span class="switch"></span><span class="toggle-text">View axes<small>in the corner, drag to move</small></span></label>
-                <label class="toggle"><input type="checkbox" id="showPerspective" /><span class="switch"></span><span class="toggle-text">Perspective<small>off: same size near and far</small></span></label>
-              </div>
-              <div class="range-field">
+                <label data-feature="shown in 3d.links" class="toggle"><input type="checkbox" id="showLinks" /><span class="switch"></span><span class="toggle-text">Links<small>visual meshes</small></span></label>
+                <label data-feature="shown in 3d.part colors" class="toggle"><input type="checkbox" id="showPartColors" /><span class="switch"></span><span class="toggle-text">Part colors<small>matched in the code</small></span></label>
+                <label data-feature="shown in 3d.limits" class="toggle"><input type="checkbox" id="showLimits" /><span class="switch"></span><span class="toggle-text">Limits<small>position &amp; range</small></span></label>
+                <label data-feature="shown in 3d.safety limits" class="toggle"><input type="checkbox" id="showSoftLimits" /><span class="switch"></span><span class="toggle-text">Safety limits<small>soft limits &amp; gains</small></span></label>
+              </div></div>
+              <div data-group><h4>Around it</h4>
+              <div class="toggle-grid">
+                <label data-feature="shown in 3d.grid" class="toggle"><input type="checkbox" id="showGrid" /><span class="switch"></span><span class="toggle-text">Grid<small>ground plane</small></span></label>
+                <label data-feature="shown in 3d.world frame" class="toggle robot-only"><input type="checkbox" id="showWorld" /><span class="switch"></span><span class="toggle-text">World frame<small>axes at the origin</small></span></label>
+                <label data-feature="shown in 3d.view axes" class="toggle"><input type="checkbox" id="showViewAxes" /><span class="switch"></span><span class="toggle-text">View axes<small>in the corner, drag to move</small></span></label>
+              </div></div>
+              <div class="range-field" data-feature="shown in 3d.mesh opacity">
                 <div class="range-head"><span>Mesh opacity</span><output id="opacityOut"></output></div>
                 <input type="range" id="opacity" min="0" max="1" step="0.01" class="dot-range" />
               </div>
-              <div class="range-field">
+              <div class="range-field robot-only" data-feature="shown in 3d.marker size">
                 <div class="range-head"><span>Marker size</span><output id="markerOut"></output></div>
                 <input type="range" id="markerScale" min="-2" max="2" step="0.05" class="dot-range" />
               </div>
             </div>
           </div>
-          <button class="icon-btn floating" id="fitBtn" title="Fit robots in view (F)">
-            <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span>Fit</span>
-          </button>
         </div>
         <div class="hud-cards">
+        <div class="collision-card viewer-only robot-only" id="viewerNote" role="status" hidden></div>
         <div class="collision-card" id="measureCard" hidden>
           <strong id="measureTitle" role="status"></strong>
           <div id="measureResult"></div>
@@ -150,11 +216,8 @@
             <span>World plane</span>
             <button type="button" class="btn small" data-world="xy">XY</button><button type="button" class="btn small" data-world="xz">XZ</button><button type="button" class="btn small" data-world="yz">YZ</button>
           </div>
-          <label class="check" title="Off: the exact point you click">
-            <input type="checkbox" id="measureSnap" checked />
-            <span class="checkbox"></span>
-            <span>Snap to faces, edges and corners</span>
-          </label>
+          <label class="pick-mode"><span>A click picks</span><select id="measurePick"><option value="any">faces, edges, corners and holes</option><option value="frame">frames (the parts’ origins)</option><option value="face">whole faces</option><option value="triangle">one triangle of the mesh</option><option value="point">the exact spot</option></select></label>
+          <select id="measureFrame" aria-label="Choose a frame by its name" hidden></select>
           <div class="card-row">
             <div class="segmented small" id="measureUnit" aria-label="Units">
               <button type="button" data-unit="mm">mm</button>
@@ -163,9 +226,16 @@
             <button type="button" class="btn small" id="measureClear">Clear</button>
           </div>
         </div>
+        <div class="collision-card" id="faceCard" hidden>
+          <strong role="status">Click a flat face to look square at it</strong>
+          <p>Or one of the world’s planes or axes.</p>
+          <label class="pick-mode"><span>A click picks</span><select id="facePick"><option value="face">whole faces</option><option value="triangle">one triangle of the mesh</option></select></label>
+          <button type="button" class="btn small" id="faceCancel">Cancel</button>
+        </div>
         <div class="collision-card" id="alignCard" hidden>
           <strong id="alignTitle" role="status"></strong>
-          <ol class="measure-picks" id="alignPicks"></ol>
+          <ol class="measure-picks align-picks" id="alignPicks"></ol>
+          <label class="pick-mode"><span>A click picks</span><select id="alignPick"><option value="face">whole faces</option><option value="any">faces, edges, corners and holes</option><option value="triangle">one triangle of the mesh</option></select></label>
           <div class="world-picks" id="alignWorld" role="group" aria-label="The world's axes and planes">
             <span>World axis</span>
             <button type="button" class="btn small" data-world="x">X</button><button type="button" class="btn small" data-world="y">Y</button><button type="button" class="btn small" data-world="z">Z</button>
@@ -177,7 +247,7 @@
           <div class="align-list" id="alignList"></div>
           <div class="card-row">
             <button type="button" class="btn small" id="alignBack" title="The joints as they were when you opened this">Put back</button>
-            <button type="button" class="btn small" id="alignHome" title="Where the joints are now becomes 0 for all of them. Their limits move along. You can undo this.">Set as home</button>
+            <button data-feature="joints tab.set as home" type="button" class="btn small" id="alignHome" title="Where the joints are now becomes 0 for all of them. Their limits move along. You can undo this.">Set as home</button>
           </div>
         </div>
         <div class="collision-card" id="sectionCard" hidden>
@@ -193,36 +263,9 @@
           <label class="section-at"><span>Position</span><input type="text" id="sectionAt" inputmode="decimal" autocomplete="off" /><i id="sectionUnit"></i></label>
           <p>Click a face to put the plane on it, then drag the plane. It snaps to the frames of the parts.</p>
         </div>
-        <div class="collision-card" id="massCard" hidden>
-          <strong id="massTotal"></strong>
-          <p id="massNote" role="status"></p>
-          <div class="mass-list" id="massList"></div>
         </div>
-        <div class="collision-card" id="inertiaCard" hidden>
-          <strong>Inertia</strong>
-          <p id="inertiaNote" role="status"></p>
-          <div class="mass-list" id="inertiaList"></div>
-        </div>
-        <div class="collision-card" id="collisionCard" hidden>
-          <strong id="collisionCount" role="status"></strong>
-          <div class="segmented small" id="collisionShapes" aria-label="What to check">
-            <button type="button" data-shapes="visual">Visual</button>
-            <button type="button" data-shapes="collision">Collision</button>
-          </div>
-          <label class="check" title="Parts with one joint between them, or fixed together, usually overlap there">
-            <input type="checkbox" id="collisionJoined" />
-            <span class="checkbox"></span>
-            <span>Also parts joined together</span>
-          </label>
-          <div class="collision-list" id="collisionList"></div>
-          <div class="collision-fix" id="collisionFix" hidden></div>
-        </div>
-        </div>
-        <div class="menu hud-hint">
-          <button class="btn" aria-haspopup="true" title="Mouse controls like another program's">Mouse: <span id="navName"></span><span class="caret"></span></button>
-          <div class="menu-pop" id="navMenu" role="menu"></div>
-          <button class="btn" type="button" id="hintBtn" aria-expanded="false" aria-controls="hudHint" title="What the mouse does" aria-label="What the mouse does">?</button>
-          <span id="hudHint" hidden></span>
+        <div class="hud-hint">
+          <button data-feature="tools.shortcuts" class="btn" type="button" id="hintBtn" aria-haspopup="dialog" title="Shortcuts: what the keys and the mouse do (H)">Shortcuts <kbd>H</kbd></button>
         </div>
         <div class="empty-scene" id="emptyScene" hidden>
           <button class="icon-btn empty-close" id="emptyClose" title="Close" aria-label="Close">
@@ -231,7 +274,7 @@
           <div class="drop-dot"></div>
           <strong>No robots yet</strong>
           <span>Open a URDF from a path on the robot, files, or a sample.</span>
-          <button class="btn btn-primary" data-action="add-robot">Open a URDF</button>
+          <button class="btn btn-primary" data-action="add-robot" data-feature="top bar.open">Open a URDF</button>
         </div>
         <div class="drop-overlay" id="dropOverlay">
           <div class="drop-card">
@@ -242,14 +285,35 @@
         </div>
       </section>
 
-      <aside class="side-panel" id="sidePanel">
+      <aside class="side-panel" data-group="tabs" id="sidePanel">
         <div class="side-grip" id="sideGrip" title="Drag to resize. Double-click: the usual width."></div>
         <nav class="tabs" id="tabs" role="tablist">
-          <button role="tab" data-tab="joints">Joints</button>
-          <button role="tab" data-tab="edit">Edit</button>
-          <button role="tab" data-tab="tree">TF tree</button>
-          <button role="tab" data-tab="materials">Materials</button>
+          <button role="tab" data-tab="joints" data-feature="tabs.joints">Joints</button>
+          <button role="tab" class="editor-only" data-tab="edit" data-feature="tabs.edit">Edit</button>
+          <button role="tab" data-tab="tree" data-feature="tabs.tf tree">TF tree</button>
+          <button role="tab" class="editor-only" data-tab="materials" data-feature="tabs.materials">Materials</button>
+          <button role="tab" data-tab="check" data-feature="tabs.check">Check<span class="tab-count" id="clashCount" hidden></span></button>
         </nav>
+
+        <!-- Instead of the tabs while a 3D file is open -->
+        <section class="tab-page mesh-page" id="meshPage" aria-labelledby="meshName" hidden>
+          <div class="mesh-head-row"><button type="button" class="btn small" id="meshClose" title="Back to the robot (Esc)">‹ Robot</button><div><h3 id="meshName"></h3><small id="meshPath"></small></div></div>
+          <div data-feature="check tab.wires"><div class="segmented small" id="meshWire" role="group" aria-label="Draw it as"><button type="button" data-wire="off">Solid</button><button type="button" data-wire="plain" title="The edges of the triangles, all in one color">Wires</button><button type="button" data-wire="colors" title="The edges of the triangles, in the colors of the part or of the heat map">Colored wires</button></div></div>
+          <div class="mesh-heat" data-feature="check tab.triangle heat map"><label class="check"><input type="checkbox" id="meshHeat" /><span class="checkbox"></span><span>Heat map of its triangles</span></label><div class="heat-legend" id="meshHeatLegend" hidden></div></div>
+          <div class="editor-only" data-feature="check tab.hidden faces">
+            <button type="button" class="btn small" id="hiddenFind" title="Finds the triangles inside the part, which only make it slower. You see which before anything is deleted.">Find hidden triangles</button>
+            <div class="hidden-busy" id="hiddenBusy" hidden><span id="hiddenDoing" role="status"></span><div class="progress" id="hiddenProgress" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100"><i></i></div><button type="button" class="btn small" id="hiddenStop">Stop</button></div>
+            <div class="check-card" id="hiddenFound" hidden>
+              <strong id="hiddenTitle" role="status"></strong>
+              <p id="hiddenNote"></p>
+              <label class="range-field"><span class="range-head"><span>Also what can barely be seen</span><output id="hiddenBarelyOut"></output></span><input type="range" class="dot-range" id="hiddenBarely" min="0" step="0.5" value="0" /></label>
+              <div class="card-row"><button type="button" class="btn small btn-primary" id="hiddenDelete">Delete</button><button type="button" class="btn small" id="hiddenCancel">Cancel</button></div>
+            </div>
+          </div>
+          <div class="mesh-facts" id="meshFacts"></div>
+          <div class="editor-only" id="meshColorsHere" data-feature="tabs.materials"></div>
+          <button type="button" class="btn small editor-only" id="meshText">Edit as text</button>
+        </section>
 
         <!-- Joints -->
         <section class="tab-page joints-card" data-page="joints">
@@ -257,31 +321,31 @@
             <h3 id="jointsRobot">Joints</h3>
             <span class="count" id="jointCount"></span>
           </div>
-          <div class="segmented" id="modeSeg" role="tablist" aria-label="Joint control mode">
+          <div data-feature="joints tab.control mode" class="segmented" id="modeSeg" role="tablist" aria-label="Joint control mode">
             <button data-mode="manual" role="tab">Manual control</button>
             <button data-mode="inspect" role="tab">Inspect only</button>
           </div>
-          <label class="check">
+          <label data-feature="joints tab.respect limits" class="check">
             <input type="checkbox" id="respectLimits" />
             <span class="checkbox"></span>
             <span>Respect joint limits</span>
           </label>
-          <label class="check" id="resistRow" title="Sliders stick at the soft limits: pull further to go past them" hidden>
+          <label data-feature="joints tab.resist safety limits" class="check" id="resistRow" title="Sliders stick at the soft limits for a moment: pull a little further to go past them" hidden>
             <input type="checkbox" id="resistSoft" />
             <span class="checkbox"></span>
             <span>Resist past safety limits</span>
           </label>
           <div class="joint-tools">
-            <div class="segmented small" id="unitSeg" aria-label="Angle units">
+            <div data-feature="joints tab.angle units" class="segmented small" id="unitSeg" aria-label="Angle units">
               <button data-unit="deg">deg</button>
               <button data-unit="rad">rad</button>
             </div>
             <div class="spacer"></div>
-            <button class="btn small" id="zeroBtn" title="Move every joint to 0 (or its nearest limit)">Zero</button>
-            <button class="btn small" id="randomBtn" title="Random pose within the slider ranges">Random</button>
-            <button class="btn small" id="homeBtn" title="Where the joints are now becomes 0 for all of them. Their limits move along. You can undo this.">Set as home</button>
+            <button data-feature="joints tab.zero" class="btn small" id="zeroBtn" title="Move every joint to 0 (or its nearest limit)">Zero</button>
+            <button data-feature="joints tab.random" class="btn small viewer-only" id="randomBtn" title="Random pose within the slider ranges">Random</button>
+            <button data-feature="joints tab.set as home" class="btn small editor-only" id="homeBtn" title="Where the joints are now becomes 0 for all of them. Their limits move along. You can undo this.">Set as home</button>
           </div>
-          <input type="search" id="jointFilter" class="filter" placeholder="Filter joints…" />
+          <input data-feature="joints tab.filter" type="search" id="jointFilter" class="filter" placeholder="Filter joints…" />
           <div class="joint-list" id="jointList"></div>
         </section>
 
@@ -293,12 +357,25 @@
             <button type="button" class="btn small" data-step="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
             <button type="button" class="btn small" data-step="reset" title="Back to the URDF as it was opened or last saved. You can undo this." disabled>Reset</button>
           </div>
+          <div class="lift" data-feature="edit tab.lift onto the ground">
+            <button type="button" class="btn small" data-action="lift" title="Moves the robot up until no part is under the ground. The URDF changes only when you apply it.">Lift onto the ground</button>
+            <p id="groundLeft" hidden><span></span> <button type="button" class="linkish">Put it back</button></p>
+            <div id="groundCard" hidden>
+              <button type="button" class="ground-close" id="groundClose" aria-label="Close and leave it lifted" title="Close and leave it lifted. The URDF stays as it is.">✕</button>
+              <strong id="groundTitle" role="status"></strong>
+              <p id="groundNote"></p>
+              <div class="card-row">
+                <button type="button" class="btn small btn-primary" id="groundKeep">Apply to the URDF</button>
+                <button type="button" class="btn small" id="groundBack">Put it back</button>
+              </div>
+            </div>
+          </div>
           <div class="params" id="paramsForm"></div>
         </section>
 
         <!-- TF tree -->
         <section class="tab-page" data-page="tree">
-          <div class="tf-tools">
+          <div class="tf-tools editor-only">
             <span>Drag a link onto another to attach it there, or left to move it out.</span>
             <button type="button" class="btn small" id="undoBtn" data-step="undo" title="Undo the last change to the URDF or move of a joint (Ctrl+Z)" disabled>Undo</button>
             <button type="button" class="btn small" id="redoBtn" data-step="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
@@ -316,7 +393,76 @@
             <button type="button" class="btn small" data-step="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
             <button type="button" class="btn small" data-step="reset" title="Back to the URDF as it was opened or last saved. You can undo this." disabled>Reset</button>
           </div>
-          <div class="params" id="materialList"></div>
+          <div class="params">
+            <h4 id="urdfColors" hidden>In the URDF</h4>
+            <div id="materialList"></div>
+            <div id="meshColorList"></div>
+          </div>
+        </section>
+        <!-- Check -->
+        <section class="tab-page" data-page="check">
+          <section data-feature="check tab.collisions" class="check-item">
+            <label class="toggle"><input type="checkbox" id="checkCollisions" /><span class="switch"></span><span class="toggle-text">Collisions<small>parts that overlap, also marked on the sliders</small></span></label>
+        <div class="check-card" id="collisionCard" hidden>
+          <strong id="collisionCount" role="status"></strong>
+          <div class="segmented small" id="collisionShapes" aria-label="What to check">
+            <button type="button" data-shapes="visual">Visual</button>
+            <button type="button" data-shapes="collision">Collision</button>
+          </div>
+          <label class="check" title="Parts with one joint between them, or fixed together, usually overlap there">
+            <input type="checkbox" id="collisionJoined" />
+            <span class="checkbox"></span>
+            <span>Also parts joined together</span>
+          </label>
+          <div class="collision-list" id="collisionList"></div>
+          <div class="collision-fix editor-only" id="collisionFix" hidden></div>
+        </div>
+          </section>
+          <section data-feature="check tab.masses" class="check-item">
+            <label class="toggle"><input type="checkbox" id="showMasses" /><span class="switch"></span><span class="toggle-text">Masses<small>find missing or odd ones</small></span></label>
+        <div class="check-card" id="massCard" hidden>
+          <strong id="massTotal"></strong>
+          <p id="massNote" role="status"></p>
+          <div class="mass-list" id="massList"></div>
+        </div>
+          </section>
+          <section data-feature="check tab.inertia" class="check-item">
+            <label class="toggle"><input type="checkbox" id="showInertias" /><span class="switch"></span><span class="toggle-text">Inertia<small>as boxes, and odd ones</small></span></label>
+        <div class="check-card" id="inertiaCard" hidden>
+          <strong>Inertia</strong>
+          <p id="inertiaNote" role="status"></p>
+          <div class="mass-list" id="inertiaList"></div>
+        </div>
+          </section>
+          <section data-feature="check tab.3d files" class="check-item">
+          <div data-feature="check tab.wires"><div class="segmented small" id="wireSeg" role="group" aria-label="Draw the robot as"><button type="button" data-wire="off">Solid</button><button type="button" data-wire="plain" title="The edges of the triangles, all in one color">Wires</button><button type="button" data-wire="colors" title="The edges of the triangles, in the colors of the part or of the heat map">Colored wires</button></div></div>
+          <div data-feature="check tab.triangle heat map">
+            <label class="toggle"><input type="checkbox" id="showDensity" /><span class="switch"></span><span class="toggle-text">Heat map<small>red: many small triangles close together</small></span></label>
+            <div class="heat-legend" id="heatLegend" hidden></div>
+          </div>
+          </section>
+          <section data-feature="check tab.3d files" class="check-item">
+            <label class="toggle"><input type="checkbox" id="showMeshInfo" /><span class="switch"></span><span class="toggle-text">3D files<small>triangles, sizes and more</small></span></label>
+        <div class="check-card" id="meshCard" hidden>
+          <strong id="meshTotal"></strong>
+          <p id="meshNote"></p>
+          <div class="mass-list" id="meshList"></div>
+        </div>
+          </section>
+          <section data-feature="check tab.performance" class="check-item viewer-only">
+            <label class="toggle"><input type="checkbox" id="showPerformance" /><span class="switch"></span><span class="toggle-text">Performance<small>frame rate and more</small></span></label>
+        <div class="check-card" id="perfCard" hidden>
+          <strong id="fpsNow"></strong>
+          <svg id="perfBars" viewBox="0 0 240 40" preserveAspectRatio="none" role="img" aria-label="How long each of the last frames took"></svg>
+          <dl id="perfFacts"></dl>
+          <p id="perfGraphics"></p>
+          <label class="check" title="It’s only drawn when something changes. This draws all the time, at full detail, for a steady number">
+            <input type="checkbox" id="perfNonStop" />
+            <span class="checkbox"></span>
+            <span>Draw non-stop, to test</span>
+          </label>
+        </div>
+          </section>
         </section>
       </aside>
     </main>
@@ -324,6 +470,21 @@
     <nav class="phone-bar" id="phoneBar" aria-label="Panels"></nav>
     <div class="tooltip" id="tooltip" role="tooltip"></div>
     <div class="toasts" id="toasts"></div>
+
+    <dialog class="picker add-dialog help-dialog" id="helpDialog" aria-labelledby="helpTitle">
+      <form method="dialog">
+        <h3 id="helpTitle">Shortcuts</h3>
+        <div id="helpList"></div>
+        <div class="picker-actions"><button class="btn btn-primary">Close</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="picker" id="combineDialog" aria-labelledby="combineTitle">
+      <h3 id="combineTitle"></h3>
+      <p class="param-note">They look the same now, and one change will then color all of them. Untick one to leave it as it is.</p>
+      <div class="combine-list" id="combineList"></div>
+      <div class="picker-actions"><button type="button" class="btn" id="combineCancel">Cancel</button><button type="button" class="btn" id="combineSkip">Leave this group</button><button type="button" class="btn btn-primary" id="combineOk"></button></div>
+    </dialog>
 
     <dialog class="picker add-dialog" id="saveAsDialog" aria-labelledby="saveAsTitle">
       <form method="dialog" id="saveAsForm">

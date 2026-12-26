@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hexToHsv, hsvToHex, parseHex } from '../src/app/color-picker.js';
 
-test('a colour stays the same through hue, saturation and brightness', () => {
+test('a color stays the same through hue, saturation and brightness', () => {
   for (let i = 0; i < 0x1000000; i += 4099) {
     const hex = `#${i.toString(16).padStart(6, '0')}`;
     assert.equal(hsvToHex(hexToHsv(hex)), hex);

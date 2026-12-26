@@ -1,0 +1,137 @@
+# What the URDF viewer and editor have in them: turn off what someone doesn't need, then reload the page.
+#
+#   on    it's there
+#   off   it's gone, and so is what it shows
+#   always (only under "shown in 3d")   it's drawn, without a switch for it
+#
+# What isn't in this file is on. A mistake in it is shown on the page, and then everything is on.
+# Which file: on a robot or a computer with the editor's server it's ~/.config/dot_urdf_editor/features.yaml
+# (made at the first start). For the website it's public/features.yaml in the repo.
+
+pages:                      # with only one of them on, there's no choice at the top
+  viewer: on
+  editor: on
+
+top bar:
+  robot list: on
+  open: on
+  settings: on
+  download: on
+
+settings:                   # off only takes the choice away
+  units: on
+  decimals: on
+  mouse controls: on
+  dark mode: on
+  perspective: on
+
+panels:
+  code: on                  # the URDF, on the editor page
+  files: on                 # the list of files over the code
+  csv table: on
+  save: on                  # Save and Save as
+
+tabs:
+  joints: on
+  edit: on
+  tf tree: on
+  materials: on
+  check: on
+
+joints tab:
+  control mode: on          # Manual control or Inspect only
+  respect limits: on
+  resist safety limits: on
+  angle units: on
+  zero: on
+  random: on
+  set as home: on           # everywhere it is
+  filter: on
+
+edit tab:
+  joint: on
+  safety controller: on
+  mimic: on
+  mass and inertia: on
+  visual shapes: on
+  collision shapes: on
+  lift onto the ground: on
+
+check tab:
+  collisions: on
+  masses: on
+  inertia: on
+  3d files: on
+  wires: on                 # in 3D files
+  triangle heat map: on     # in 3D files
+  hidden faces: on          # finding and deleting them in a 3D file
+  performance: on
+
+tools:                      # over the 3D view
+  measure: on
+  align: on
+  section: on
+  look at a face: on
+  fit: on
+  look from: on
+  shortcuts: on
+
+shown in 3d:                # the bar under it, and its More menu
+  joints: on
+  frames: on
+  names: on
+  lines: on
+  collision shapes: on
+  links: on                 # the robot itself: use always, not off, to only take the switch away
+  part colors: on
+  limits: on
+  safety limits: on
+  grid: on
+  world frame: on
+  view axes: on
+  mesh opacity: on
+  marker size: on
+
+hover card:                 # what you see when you point at the robot
+  show: on
+  hint: on                  # the line at the bottom: what a click or a drag does
+  link:
+    parent joint: on
+    child joints: on
+    geometry: on
+    material: on
+    mass: on
+    center of mass: on
+    inertia: on
+    inertia axes: on
+    collision: on
+    position: on
+    in world: on
+  joint:
+    connects: on
+    position: on
+    limits: on
+    max: on
+    safety: on
+    axis: on
+    origin xyz: on
+    origin rpy: on
+    mimics: on
+    dynamics: on
+  frame:
+    parent frame: on
+    position: on
+    orientation: on
+    in world: on
+    root frame: on
+
+# How many decimals numbers are shown with: 0 to 8, or auto for what's in Settings. In the code and in the fields where
+# you change the URDF, numbers always stay whole, so nothing is rounded by accident.
+decimals:
+  length: auto
+  angle: auto
+  mass: auto
+  inertia: auto
+  torque: auto
+  force: auto
+  speed: auto

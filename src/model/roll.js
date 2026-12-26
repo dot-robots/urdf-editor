@@ -17,6 +17,12 @@ export function spinRate({ x, left, right }) {
   return past && Math.sign(past) * TURN * Math.min(1, 0.2 + Math.abs(past) / 100);
 }
 
+/** How far a slider that went on turning is from the pointer that's back on it, the short way round. */
+export function behind({ x, left, perPx, lo, hi, value }, thumb) {
+  const at = lo + (x - left - thumb / 2) * perPx;
+  return wrapped(Math.min(hi - 1e-6, Math.max(lo + 1e-6, at)) - value); // just inside: right on an end it could show at the other
+}
+
 /** The thumb fades out at the end it went over, while it fades in at the other one. */
 export function rollFade(slider, way, size) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;

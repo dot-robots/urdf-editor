@@ -1,8 +1,10 @@
 // Settings kept in this browser only (the open robots are in the config: see keep.js).
 import { DEFAULT_DISPLAY } from '../../vendor/3dview/engine.js';
-import { storage } from './storage.js';
+import { DEFAULT_UNITS } from '../model/units.js';
+import { withOwn } from './features.js';
+import { HOSTED, SETTINGS, storage } from './storage.js';
 
-export const STORE = { settings: 'dot-urdf-editor:settings', legacyUrdf: 'dot-viewer:urdf', history: 'dot-urdf-editor:history' };
+export const STORE = { settings: SETTINGS, legacyUrdf: 'dot-viewer:urdf', history: 'dot-urdf-editor:history' };
 
 const DEFAULTS = {
   display: { ...DEFAULT_DISPLAY },
@@ -10,29 +12,44 @@ const DEFAULTS = {
   grid: true,
   perspective: true,
   originAxes: false, // the world frame, at its origin
+  meshInfo: false, // the Mesh files card
+  performance: false, // the Performance card
   viewAxes: true, // the world's directions, in a corner
   viewAxesAt: [1, 1], // where: see setViewAxes in 3dview
   respectLimits: true,
   resistSoft: true, // sliders resist past the soft limits
   manual: true,
   collisions: { enabled: false, shapes: 'visual', joined: false }, // see CollisionCheck in 3dview
-  degrees: true,
+  csvTable: false, // a CSV opens as a table
+  picks: { measure: 'any', align: 'face', face: 'face' }, // what a click picks with each tool: PICK_MODES in 3dview
+  units: DEFAULT_UNITS, // what things are shown in (model/units.js)
   editorWidth: 520,
   editorCollapsed: false,
   sideWidth: null, // px; null: the default for the screen
   editAll: false, // the Edit tab shows every part, not one
   activeRobot: null, // the id of the one being edited
+  page: 'editor', // or 'viewer' (pages.js)
   tab: 'joints', // the open side-panel tab
+  viewerTab: 'joints', // and the one on the viewer page
   emptyHintClosed: false, // the "No robots yet" card was closed
 };
 
 export const settings = (() => {
   try {
     const s = JSON.parse(storage.getItem(STORE.settings) || '{}');
-    return { ...DEFAULTS, ...s, display: { ...DEFAULTS.display, ...(s.display || {}) } };
+    return { ...DEFAULTS, ...s, display: { ...DEFAULTS.display, ...(s.display || {}) }, units: { ...DEFAULT_UNITS, ...(s.degrees === false && { angle: 'rad' }), ...s.units } }; // degrees: from before there were units
   } catch {
     return structuredClone(DEFAULTS);
   }
 })();
 
-export const saveSettings = () => storage.setItem(STORE.settings, JSON.stringify(settings));
+/** The ones the website keeps too. */
+const PREFERENCES = ['navigation', 'units'];
+export const saveSettings = () => storage.setItem(STORE.settings, JSON.stringify(withOwn(settings), HOSTED ? [...PREFERENCES, ...Object.keys(DEFAULT_UNITS)] : undefined));
+
+/** Another tab changed them: call fn with what it has. Without this, the next save here would put the old ones back. */
+export const onOtherTab = (fn) => addEventListener('storage', (e) => {
+  if (e.key !== STORE.settings || !e.newValue) return;
+  const theirs = JSON.parse(e.newValue);
+  if (PREFERENCES.some((k) => theirs[k] && JSON.stringify(theirs[k]) !== JSON.stringify(settings[k]))) fn(theirs);
+});

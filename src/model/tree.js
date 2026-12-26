@@ -3,8 +3,8 @@
 import { esc } from '../app/dom.js';
 
 export class TfTree {
-  /** onHover(link|null), onReveal('link'|'joint', name), onAttach(link, parent) */
-  constructor(el, { onHover, onReveal, onAttach }) {
+  /** onHover(link|null), onReveal('link'|'joint', name), onAttach(link, parent), canDrag(): may it be changed now? */
+  constructor(el, { onHover, onReveal, onAttach, canDrag }) {
     this.el = el;
     this.onHover = onHover;
     this.onAttach = onAttach;
@@ -20,7 +20,7 @@ export class TfTree {
     el.addEventListener('pointerdown', (e) => {
       const row = e.target.closest('.tf-row');
       // A finger scrolls the tree, except on the grip.
-      if (!row || e.button !== 0 || (e.pointerType === 'touch' && !e.target.closest('.tf-grip'))) return;
+      if (!row || !canDrag() || e.button !== 0 || (e.pointerType === 'touch' && !e.target.closest('.tf-grip'))) return;
       this.drag = { link: row.dataset.link, x: e.clientX, y: e.clientY };
     });
     el.addEventListener('pointermove', (e) => this.moveDrag(e));
@@ -88,7 +88,7 @@ export class TfTree {
     this.drag = null;
   }
 
-  /** @param colors Map of link name -> CSS colour, or null */
+  /** @param colors Map of link name -> CSS color, or null */
   build(model, colors) {
     this.endDrag();
     this.parents = new Map([...(model?.joints.values() || [])].map((j) => [j.child, j.parent]));
@@ -96,13 +96,13 @@ export class TfTree {
       const color = colors?.get(name);
       const children = (model.childJoints.get(name) || []).map((j) => model.joints.get(j));
       // The only root has nothing it could go on.
-      const grip = joint || model.roots.length > 1 ? '<span class="tf-grip" title="Drag onto another link to attach it there">⠿</span>' : '';
+      const grip = joint || model.roots.length > 1 ? '<span class="tf-grip editor-only" title="Drag onto another link to attach it there">⠿</span>' : '';
       return `<li>
         <div class="tf-row" data-link="${esc(name)}">
           ${grip}
           ${color ? `<span class="tf-color" style="background: ${color}"></span>` : ''}
-          <button class="tf-link" data-kind="link" data-name="${esc(name)}" title="${esc(name)}: click to show in the editor, drag to attach it to another link">${esc(name)}</button>
-          ${joint ? `<button class="tf-joint" data-kind="joint" data-name="${esc(joint.name)}" title="${esc(joint.name)} (${joint.type}): click to show in the editor">${esc(joint.name)} · ${joint.type}</button>` : ''}
+          <button class="tf-link" data-kind="link" data-name="${esc(name)}" data-find="link" title="${esc(name)}: click to select it">${esc(name)}</button>
+          ${joint ? `<button class="tf-joint" data-kind="joint" data-name="${esc(joint.name)}" data-find="joint" title="${esc(joint.name)} (${joint.type}): click to select it">${esc(joint.name)} · ${joint.type}</button>` : ''}
         </div>
         ${children.length ? `<ul>${children.map((j) => node(j.child, j)).join('')}</ul>` : ''}
       </li>`;

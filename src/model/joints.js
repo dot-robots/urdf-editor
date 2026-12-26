@@ -1,7 +1,8 @@
 import { MOVABLE_TYPES, jointLimits, softLimits } from '../../vendor/3dview/engine.js';
 import { esc } from '../app/dom.js';
+import { fmtJoint, jointKinds, jointText, unitOf } from './units.js';
 import { pulledTo, resisted } from './resist.js';
-import { rollFade, rolled, spinRate, wrapped } from './roll.js';
+import { behind, rollFade, rolled, spinRate, wrapped } from './roll.js';
 
 const TAU = Math.PI * 2;
 const THUMB = 16; // px, in base.css
@@ -22,22 +23,11 @@ export function sliderRange(j, respect) {
   return [Math.min(-TAU, lim?.lower ?? 0), Math.max(TAU, lim?.upper ?? 0)];
 }
 
-/** Value formatting shared with tooltips. */
-export function fmtJoint(j, v, degrees) {
-  if (j.type === 'prismatic') return { text: v.toFixed(4), unit: 'm' };
-  if (degrees) return { text: ((v * 180) / Math.PI).toFixed(1), unit: '°' };
-  return { text: v.toFixed(3), unit: 'rad' };
-}
-
 /** The safety controller's limits and gains, as text. */
-export function safetyText(j, degrees) {
+export function safetyText(j) {
   if (!j.safety) return '';
   const soft = softLimits(j);
-  const show = (x) => {
-    const t = fmtJoint(j, x, degrees);
-    return `${t.text}${t.unit === '°' ? '°' : ` ${t.unit}`}`;
-  };
-  return [soft && `soft limits ${show(soft.lower)} … ${show(soft.upper)}`, `k_position ${j.safety.kPosition}`, `k_velocity ${j.safety.kVelocity ?? 'missing'}`].filter(Boolean).join(' · ');
+  return [soft && `soft limits ${jointText(j, soft.lower)} … ${jointText(j, soft.upper)}`, `k_position ${j.safety.kPosition}`, `k_velocity ${j.safety.kVelocity ?? 'missing'}`].filter(Boolean).join(' · ');
 }
 
 /** Where the middle of the thumb is on the track for a value, in CSS. */
@@ -79,7 +69,7 @@ export class JointPanel {
     this.collisions = new Map(); // joint name -> [{ a, b, from, to }]: see CollisionCheck in 3dview
     this.rows = new Map();
     this.robot = null;
-    this.settings = { respectLimits: true, degrees: true, manual: true, resistSoft: true, filter: '' };
+    this.settings = { respectLimits: true, manual: true, resistSoft: true, filter: '' };
     this.hot = null;
     this.pull = null; // the slider being dragged against its soft limits
     window.addEventListener('pointermove', (e) => {
@@ -88,7 +78,12 @@ export class JointPanel {
       if (this.pull.roll) this.spin();
       else if (this.pull.moved) this.pullSlider(); // past the end of the track the slider itself says nothing
     });
-    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => (this.pull = null));
+    window.addEventListener('pointerup', () => {
+      const p = this.pull;
+      if (p?.away && !spinRate(p)) this.rollSlider(behind(p, THUMB)); // let go while it was still catching up
+      this.pull = null;
+    }, true); // before the move is kept for undo
+    window.addEventListener('pointercancel', () => (this.pull = null));
   }
 
   setSettings(partial) {
@@ -125,10 +120,10 @@ export class JointPanel {
       const value = this.robot.getValue(j.name);
       const at = lo + (e.clientX - box.left - THUMB / 2) * perPx;
       const off = wrapped(at - value); // a click beside the thumb goes there, the short way
-      this.pull = { name: j.name, slider, x: e.clientX, lastX: e.clientX, left: box.left, right: box.right, perPx, roll: true, value: Math.abs(off) < THUMB * 0.6 * perPx ? value : value + off };
+      this.pull = { name: j.name, slider, x: e.clientX, lastX: e.clientX, left: box.left, right: box.right, perPx, lo, hi, roll: true, value: Math.abs(off) < THUMB * 0.6 * perPx ? value : value + off };
       return;
     }
-    const p = { name: j.name, slider, x: e.clientX, zone: { lo, hi, soft, extra: 60 * perPx }, at: (x) => lo + (x - box.left - THUMB / 2) * perPx, offset: 0 };
+    const p = { name: j.name, slider, x: e.clientX, zone: { lo, hi, soft, stick: 30 * perPx }, at: (x) => lo + (x - box.left - THUMB / 2) * perPx, offset: 0 };
     // Taking hold of the thumb doesn't move it, also when it's past a soft limit already.
     const value = Number(slider.value);
     if (Math.abs(value - p.at(p.x)) < THUMB * 0.6 * perPx) p.offset = pulledTo(value, p.zone) - p.at(p.x);
@@ -144,17 +139,28 @@ export class JointPanel {
     this.onInput(p.name, p.value);
   }
 
+  /** Turns while the pointer is past an end, and brings the thumb back under it when it returns. */
   spin() {
     const p = this.pull;
     this.rollSlider();
-    if (p.spinning || !spinRate(p)) return;
+    if (spinRate(p)) p.away = true;
+    if (p.spinning || !p.away) return;
     p.spinning = true;
     let last = performance.now();
     const turn = (now) => {
-      p.spinning = this.pull === p && !!spinRate(p);
+      p.spinning = this.pull === p && p.away;
       if (!p.spinning) return;
-      this.rollSlider((spinRate(p) * Math.max(0, now - last)) / 1000);
+      const ms = Math.max(0, now - last);
       last = now;
+      const rate = spinRate(p);
+      const off = behind(p, THUMB);
+      if (rate) this.rollSlider((rate * ms) / 1000);
+      else if (Math.abs(off) > p.perPx / 4) this.rollSlider(off * (1 - Math.exp(-ms / 40)));
+      else {
+        this.rollSlider(off);
+        // On the last bit of the track the thumb can't be right under the pointer: not done until it is.
+        p.away = p.x < p.left + THUMB / 2 || p.x > p.right - THUMB / 2;
+      }
       requestAnimationFrame(turn);
     };
     requestAnimationFrame(turn);
@@ -196,7 +202,7 @@ export class JointPanel {
       const controllable = MOVABLE_TYPES.has(j.type) && !j.mimic;
       row.innerHTML = `
         <div class="joint-row-head">
-          <button class="joint-name" title="${esc(j.name)}: click to show in the editor">${esc(j.name)}</button>
+          <button class="joint-name" data-name="${esc(j.name)}" data-find="joint" title="${esc(j.name)}: click to select it">${esc(j.name)}</button>
           <span class="joint-type ${j.type}" title="${j.type}">${TYPE_SHORT[j.type] || j.type}</span>
           <span class="warn-badge" title="Outside the joint limits">!</span>
           <input class="joint-value" type="number" step="any" aria-label="${esc(j.name)} value" />
@@ -205,12 +211,11 @@ export class JointPanel {
         ${MOVABLE_TYPES.has(j.type) ? '<input type="range" class="dot-range" step="any" />' : ''}
         <div class="joint-limits"><span class="lo"></span><span class="mid"></span><span class="hi"></span></div>
         ${j.safety ? '<div class="joint-note safety" title="Its safety_controller"></div>' : ''}
-        ${j.mimic ? `<div class="joint-note">mimics <b>${esc(j.mimic.joint)}</b> × ${j.mimic.multiplier}${j.mimic.offset ? ` + ${j.mimic.offset}` : ''}</div>` : ''}
+        ${j.mimic ? `<div class="joint-note">mimics <b>${esc(j.mimic.joint)}</b> × ${j.mimic.multiplier}<span class="mimic-offset"></span></div>` : ''}
         ${!MOVABLE_TYPES.has(j.type) ? `<div class="joint-note">${j.type} joints can't be driven with a single slider</div>` : ''}
       `;
       const slider = row.querySelector('.dot-range');
       const input = row.querySelector('.joint-value');
-      const fromDisplay = (val) => (j.type !== 'prismatic' && this.settings.degrees ? (val * Math.PI) / 180 : val);
 
       if (slider && controllable) {
         slider.addEventListener('pointerdown', (e) => this.startPull(e, j, slider));
@@ -241,8 +246,8 @@ export class JointPanel {
       }
       if (controllable) {
         input.addEventListener('change', () => {
-          const v = Number(input.value);
-          if (Number.isFinite(v)) this.onInput(j.name, fromDisplay(v));
+          const v = Number(input.value.replace(',', '.'));
+          if (Number.isFinite(v)) this.onInput(j.name, v * unitOf(jointKinds(j.type).position).size);
           else this.updateRow(j.name);
         });
         input.addEventListener('keydown', (e) => {
@@ -280,7 +285,7 @@ export class JointPanel {
     const r = this.rows.get(name);
     if (!r || !this.robot) return;
     const { joint: j, slider, input, row } = r;
-    const { degrees, respectLimits } = this.settings;
+    const { respectLimits } = this.settings;
     const { manual } = this.settings;
     const raw = this.robot.getValue(name);
     // Continuous joints (wheels) can spin forever: show the angle within ±180°.
@@ -291,13 +296,14 @@ export class JointPanel {
     const out = this.robot.isOutOfLimits(name);
     row.classList.toggle('out', out);
     row.classList.toggle('soft', this.robot.isPastSoftLimits(name));
+    if (rerange && j.mimic?.offset) row.querySelector('.mimic-offset').textContent = ` + ${jointText(j, j.mimic.offset)}`;
     if (rerange && j.safety) {
       const note = row.querySelector('.safety');
       note.hidden = !this.robot.display.softLimits;
-      note.textContent = safetyText(j, degrees);
+      note.textContent = safetyText(j);
     }
 
-    const f = fmtJoint(j, v, degrees);
+    const f = fmtJoint(j, v);
     if (document.activeElement !== input) input.value = f.text;
     row.querySelector('.joint-unit').textContent = f.unit;
     input.disabled = !manual || !r.controllable;
@@ -314,10 +320,7 @@ export class JointPanel {
         const track = [...collisionColors(lo, hi, hits), trackColors(j, lo, hi, this.robot.display.softLimits) || (hits.length ? 'var(--gray)' : '')].filter(Boolean).join(', ');
         if (track) slider.style.setProperty('--track', track);
         else slider.style.removeProperty('--track');
-        const fl = (x) => {
-          const t = fmtJoint(j, x, degrees);
-          return `${t.text}${t.unit === '°' ? '°' : ` ${t.unit}`}`;
-        };
+        const fl = (x) => jointText(j, x);
         slider.setAttribute('aria-description', hits.map(({ a, b, from, to }) => `${a} and ${b} collide from ${fl(from)} to ${fl(to)}`).join('; '));
         row.querySelector('.lo').textContent = fl(lo);
         row.querySelector('.hi').textContent = fl(hi);

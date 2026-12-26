@@ -7,13 +7,17 @@ import './styles/index.css';
 
 import { NAVIGATION, Viewer, jointLimits, setMarkerInk } from '../vendor/3dview/engine.js';
 import { $ } from './app/dom.js';
-import { settings, saveSettings, STORE } from './app/settings.js';
+import { onOtherTab, settings, saveSettings, STORE } from './app/settings.js';
+import { setupHelp } from './app/help.js';
+import { has, loadFeatures } from './app/features.js';
+import { setDecimals, setUnits } from './model/units.js';
 import { HOSTED, cleanUploads, storage } from './app/storage.js';
 import { setupKeeping } from './app/keep.js';
 import { Backend, EMPTY_CONFIG } from './app/backend.js';
 import { Tooltip, describe } from './app/tooltip.js';
 import { toast } from './app/toast.js';
 import { setupMenus } from './app/menus.js';
+import { isViewer, onPage, setupPages } from './app/pages.js';
 import { setupTheme } from './app/theme.js';
 import { setupSliderWheel } from './app/wheel.js';
 import { setupViewSettings } from './app/view-settings.js';
@@ -21,6 +25,10 @@ import { setupAddRobots } from './app/add-robots.js';
 import { SAMPLES } from './samples/index.js';
 import { RobotManager } from './scene/robots.js';
 import { createModel } from './model/index.js';
+
+const features = await loadFeatures(settings); // before anything is made: it decides what there is
+setDecimals(features.decimals);
+if (features.problems.length) toast(`features.yaml: ${features.problems.slice(0, 3).join('; ')}.`, true);
 
 const state = { hover: null, booted: false, notLoaded: false }; // hover: { pick, x, y }; notLoaded: the kept robots couldn't be read
 const app = {
@@ -81,7 +89,7 @@ robots.addEventListener('active', rememberActive);
 // ---- tooltip -------------------------------------------------------------------------------------------
 function showTooltip() {
   const robot = state.hover?.pick.robot;
-  if (!state.hover || !robot || robot.disposed) {
+  if (!state.hover || !robot || robot.disposed || robot === robots.file || !has('hover card.show')) {
     tooltip.hide();
     model.setHot(null);
     model.setHotLink(null);
@@ -91,7 +99,7 @@ function showTooltip() {
   const exists = pick.kind === 'joint' ? robot.joints.has(pick.name) : robot.links.has(pick.name);
   if (!exists) return tooltip.hide();
   const dragJoint = pick.kind === 'link' ? robot.findDriveJoint(pick.name) : null;
-  tooltip.show(describe(pick, robot, { degrees: settings.degrees, manual: settings.manual, dragJoint }), x, y);
+  tooltip.show(describe(pick, robot, { manual: settings.manual, dragJoint }), x, y);
   if (robot.entry !== robots.active) return;
   model.setHot(pick.kind === 'joint' ? pick.name : settings.manual ? dragJoint : null);
   model.setHotLink(pick.kind === 'joint' ? robot.joints.get(pick.name).data.child : pick.name);
@@ -113,19 +121,28 @@ robots.addEventListener('rebuilt', (ev) => {
 robots.addEventListener('meshes', () => viewer.updateGround());
 
 // ---- side panel tabs -------------------------------------------------------------------------------------
-const TABS = ['joints', 'edit', 'tree', 'materials'];
+const TAB_NAMES = { tree: 'tf tree' }; // in features.yaml
+const hasTab = (tab) => has(`tabs.${TAB_NAMES[tab] || tab}`);
+const TABS = { editor: ['joints', 'edit', 'tree', 'materials', 'check'].filter(hasTab), viewer: ['joints', 'tree', 'check'].filter(hasTab) };
 app.setTab = setTab;
 function setTab(tab) {
-  if (!TABS.includes(tab)) tab = TABS[0];
-  settings.tab = tab;
+  const tabs = TABS[isViewer() ? 'viewer' : 'editor'];
+  if (!tabs.includes(tab)) [tab] = tabs;
+  if (tab) settings[isViewer() ? 'viewerTab' : 'tab'] = tab;
   for (const b of $('tabs').children) b.classList.toggle('active', b.dataset.tab === tab);
-  for (const p of document.querySelectorAll('.tab-page')) p.hidden = p.dataset.page !== tab;
+  for (const p of document.querySelectorAll('.tab-page[data-page]')) p.hidden = p.dataset.page !== tab;
   saveSettings();
   syncPhoneBar();
 }
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]');
   if (b) setTab(b.dataset.tab);
+});
+onPage(() => {
+  if (isViewer() && $('layout').dataset.sheet === 'left') delete $('layout').dataset.sheet; // the code
+  setTab(isViewer() ? settings.viewerTab : settings.tab);
+  updateHint();
+  showTooltip();
 });
 
 // ---- phones: a bar at the bottom opens the panels as sheets (see base.css) --------------------------------------
@@ -135,17 +152,21 @@ const PHONE_TABS = [
   ['right', 'edit', 'Edit'],
   ['right', 'tree', 'TF tree'],
   ['right', 'materials', 'Materials'],
+  ['right', 'check', 'Check'],
+  ['right', 'file', '3D file'], // while one is open
 ];
 for (const [panel, tab, label] of PHONE_TABS) {
+  if (tab === 'urdf' ? !has('panels.code') : tab !== 'file' && !hasTab(tab)) continue;
   const b = document.createElement('button');
   b.type = 'button';
   b.textContent = label;
   Object.assign(b.dataset, { panel, tab });
+  if (tab === 'urdf' || (tab !== 'file' && !TABS.viewer.includes(tab))) b.className = 'editor-only';
   $('phoneBar').appendChild(b);
 }
 function syncPhoneBar() {
   const sheet = $('layout').dataset.sheet;
-  for (const b of $('phoneBar').children) b.classList.toggle('active', b.dataset.panel === sheet && (sheet === 'left' || settings.tab === b.dataset.tab));
+  for (const b of $('phoneBar').children) b.classList.toggle('active', b.dataset.panel === sheet && (sheet === 'left' || b.dataset.tab === 'file' || settings[isViewer() ? 'viewerTab' : 'tab'] === b.dataset.tab));
 }
 $('phoneBar').addEventListener('click', (e) => {
   const b = e.target.closest('button');
@@ -154,33 +175,32 @@ $('phoneBar').addEventListener('click', (e) => {
   if (b.classList.contains('active')) delete layout.dataset.sheet; // its button again: close it
   else {
     layout.dataset.sheet = b.dataset.panel;
-    if (b.dataset.panel === 'right') setTab(b.dataset.tab);
+    if (b.dataset.panel === 'right' && b.dataset.tab !== 'file') setTab(b.dataset.tab);
   }
   syncPhoneBar();
 });
 
-/** The mouse controls at the bottom left: what they are, and the menu to pick another program's. */
+robots.addEventListener('file', syncPhoneBar);
+
+// ---- mouse controls ----------------------------------------------------------------------------------------
+$('navigation').innerHTML = Object.entries(NAVIGATION).map(([id, n]) => `<option value="${id}">${n.name}</option>`).join('');
 function updateHint() {
-  const { nav } = viewer;
-  const parts = [...(settings.manual ? [['Drag the robot', 'to move a joint']] : [['Hover', 'for info']]), ...nav.hint, ['Click', 'to find in code']];
-  $('hudHint').innerHTML = parts.map(([what, does]) => `<b>${what}</b> ${does}`).join('<span class="sep">|</span>');
-  $('navName').textContent = nav.name;
-  $('navMenu').innerHTML = Object.entries(NAVIGATION)
-    .map(([id, n]) => `<button role="menuitemradio" aria-checked="${n === nav}" data-nav="${id}"><strong>${n.name}</strong><small>${n.hint.map((h) => h.join(' ')).join(' · ')}</small></button>`)
-    .join('');
+  $('navigation').value = Object.keys(NAVIGATION).find((id) => NAVIGATION[id] === viewer.nav);
+  $('navHint').textContent = viewer.nav.hint.map((h) => h.join(' ')).join(' · ');
 }
-$('hintBtn').addEventListener('click', () => {
-  const show = $('hudHint').hidden;
-  $('hudHint').hidden = !show;
-  $('hintBtn').setAttribute('aria-expanded', show);
-});
-$('navMenu').addEventListener('click', (e) => {
-  const id = e.target.closest('[data-nav]')?.dataset.nav;
-  if (!id) return;
+const help = setupHelp({ viewer, settings });
+function setNavigation(id) {
   settings.navigation = id;
-  saveSettings();
   viewer.setNavigation(id);
   updateHint();
+}
+onOtherTab(({ navigation, units }) => {
+  if (navigation) setNavigation(navigation);
+  if (units) setUnits(units);
+});
+$('navigation').addEventListener('change', (e) => {
+  setNavigation(e.target.value);
+  saveSettings();
 });
 
 // ---- the empty scene card ----------------------------------------------------------------------------------
@@ -198,26 +218,31 @@ function setupKeys() {
   $('fitBtn').addEventListener('click', () => viewer.frame(true));
   window.addEventListener('keydown', (e) => {
     const t = e.target;
-    if (t.closest?.('.cm-editor') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (t.closest?.('.cm-editor, input:not([type=range], [type=checkbox]), textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
-    if (k === 'f') viewer.frame(true);
-    else if (k === 'm') $('measureBtn').click();
-    else if (k === 'd') theme.toggle();
+    if (k === 'h' || k === '?') return has('tools.shortcuts') && help.toggle();
+    if (document.querySelector('dialog[open]')) return;
+    if (k === 'f' && has('tools.fit')) viewer.frame(true);
+    else if (k === 'm' && has('tools.measure')) $('measureBtn').click();
+    else if (k === 'u' && has('top bar.settings')) $('settingsBtn').click();
+    else if (k === 'd' && has('settings.dark mode')) theme.toggle();
   });
 }
 
 // ---- boot ------------------------------------------------------------------------------------------------
 async function boot() {
-  const adding = setupAddRobots({ robots, viewer, backend, toast, onAdded: () => model.updateEditorChrome() });
+  const adding = setupAddRobots({ robots, viewer, backend, toast, onAdded: () => model.updateEditorChrome(), files: model.files });
   app.keeping = setupKeeping({ backend, robots, toast, restore: adding.restore, flush: model.flush });
   setupMenus();
   setupSliderWheel();
-  setupViewSettings({ settings, saveSettings, robots, viewer, onMarkerScale: () => model.applyEditorTarget(), onPartColors: () => model.showParts(), onSoftLimits: () => model.refreshJoints() });
+  setupViewSettings({ settings, saveSettings, robots, viewer, onViewAxes: () => model.tools.placeLook(), onMarkerScale: () => model.applyEditorTarget(), onPartColors: () => {
+    model.showParts();
+    model.debug.render();
+  }, onSoftLimits: () => model.refreshJoints() });
   model.setup();
   setupSideWidth();
   setupKeys();
-  setTab(settings.tab);
-  updateHint();
+  setupPages({ settings, saveSettings });
   theme.apply();
 
   // The robots that were kept. The server may only just be starting too, so a few tries.

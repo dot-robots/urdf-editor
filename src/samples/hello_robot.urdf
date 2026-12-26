@@ -5,7 +5,7 @@
   A URDF describes a robot as LINKS (rigid parts) connected by JOINTS
   (how one part moves relative to another).
 
-  Try it: change a colour, a size or a joint axis below and watch the
+  Try it: change a color, a size or a joint axis below and watch the
   robot update. Hover over the robot to see what each part is.
 -->
 <robot name="hello_robot">

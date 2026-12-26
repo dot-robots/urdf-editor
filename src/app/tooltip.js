@@ -1,5 +1,8 @@
+import { has } from './features.js';
+import { isViewer } from './pages.js';
 import { MOVABLE_TYPES, jointLimits } from '../../vendor/3dview/engine.js';
-import { fmtJoint, safetyText } from '../model/joints.js';
+import { safetyText } from '../model/joints.js';
+import { angleText, jointKinds, jointText, lengthText, massText, numberText, unitOf, units, valueText } from '../model/units.js';
 import { esc } from './dom.js';
 
 const n = (v, d = 3) => {
@@ -7,21 +10,26 @@ const n = (v, d = 3) => {
   return s === `-${(0).toFixed(d)}` ? (0).toFixed(d) : s;
 };
 const vec = (a, d = 3) => `(${a.map((v) => n(v, d)).join(', ')})`;
-const deg = (r) => `${n((r * 180) / Math.PI, 1)}°`;
-const rpyDeg = (a) => `(${a.map(deg).join(', ')})`;
+/** Lengths with one unit after them. */
+const lengths = (a, between = ', ') => {
+  const texts = a.map((v) => lengthText(v).split(' '));
+  return `${texts.map(([v]) => v).join(between)} ${texts[0][1]}`;
+};
+const place = (a) => { const [, all, unit] = lengths(a).match(/^(.*) (\S+)$/); return `(${all}) ${unit}`; };
+const turned = (a) => `(${a.map(angleText).join(', ')})`;
 const isZero = (a) => a.every((v) => Math.abs(v) < 1e-12);
 
 function geomSummary(g) {
   if (!g) return 'none';
   switch (g.type) {
     case 'box':
-      return `box ${g.size.map((v) => n(v, 3)).join(' × ')} m`;
+      return `box ${lengths(g.size, ' × ')}`;
     case 'cylinder':
-      return `cylinder r ${n(g.radius)} × l ${n(g.length)} m`;
+      return `cylinder r ${lengthText(g.radius)} × l ${lengthText(g.length)}`;
     case 'capsule':
-      return `capsule r ${n(g.radius)} × l ${n(g.length)} m`;
+      return `capsule r ${lengthText(g.radius)} × l ${lengthText(g.length)}`;
     case 'sphere':
-      return `sphere r ${n(g.radius)} m`;
+      return `sphere r ${lengthText(g.radius)}`;
     case 'mesh': {
       const file = g.filename.split('/').pop();
       const scaled = g.scale.some((s) => s !== 1) ? ` × ${g.scale.join(' ')}` : '';
@@ -38,13 +46,17 @@ function swatch(rgba) {
 
 const head = (kind, name, label) =>
   `<div class="tt-head"><span class="tt-dot ${kind}"></span><span class="tt-name">${esc(name)}</span><span class="tt-kind">${esc(label)}</span></div>`;
-const rows = (pairs) => `<dl class="tt-grid">${pairs.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const listed = (pairs) => `<dl class="tt-grid">${pairs.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+
+/** Without what features.yaml leaves out. */
+const rows = (kind, pairs) => listed(pairs.filter((p) => p && has(`hover card.${kind}.${p[0].toLowerCase()}`)));
+const hintLine = (html) => (has('hover card.hint') ? `<div class="tt-hint">${html}</div>` : '');
 
 /**
  * Tooltip HTML for a picked link / joint / frame.
  * @param {{kind, name, dragging?}} pick
  */
-export function describe(pick, robot, { degrees, manual, dragJoint }) {
+export function describe(pick, robot, { manual, dragJoint }) {
   const { model } = robot;
   const worldOf = (obj) => {
     obj.updateWorldMatrix(true, false);
@@ -63,24 +75,24 @@ export function describe(pick, robot, { degrees, manual, dragJoint }) {
     if (vis.length === 1) geom = geomSummary(vis[0].geometry);
     else if (vis.length > 1) geom = `${vis.length} visuals<br>${vis.slice(0, 4).map((v) => geomSummary(v.geometry)).join('<br>')}${vis.length > 4 ? '<br>…' : ''}`;
     const inertial = link.inertial;
-    const hint = manual && dragJoint ? `Drag to move <b>${esc(dragJoint)}</b> · Alt-drag to orbit · click to edit` : 'Click to show in the editor';
+    const hint = manual && dragJoint ? `Drag to move <b>${esc(dragJoint)}</b> · Alt-drag to orbit · click to ${isViewer() ? 'select' : 'edit'}` : isViewer() ? 'Click to select' : 'Click to show in the editor';
     return (
       head('link', pick.name, pick.collision ? 'link · collision' : 'link') +
-      rows([
+      rows('link', [
         ['Parent joint', pj ? `${esc(pj)} <small>(${model.joints.get(pj).type})</small>` : 'none (root link)'],
         kids.length && ['Child joints', kids.map(esc).join(', ')],
         ['Geometry', geom],
         mat && ['Material', `${swatch(mat.color)}${esc(mat.name || 'inline')} <small>${mat.color.map((c) => n(c, 2)).join(' ')}</small>`],
-        inertial && ['Mass', `${n(inertial.mass, 3)} kg`],
-        inertial && ['Centre of mass', `${vec(inertial.origin.xyz)} m`],
+        inertial && ['Mass', massText(inertial.mass, 4) || valueText('mass', inertial.mass)],
+        inertial && ['Center of mass', place(inertial.origin.xyz)],
         inertial?.inertia && ['Inertia', [['ixx', 'iyy', 'izz'], ['ixy', 'ixz', 'iyz']].filter((of, i) => !i || of.some((k) => inertial.inertia[k]))
-          .map((of) => of.map((k) => `<small>${k}</small> ${inertial.inertia[k]}`).join(' ')).join('<br>')],
-        inertial && !isZero(inertial.origin.rpy) && ['Inertia axes', `${rpyDeg(inertial.origin.rpy)} <small>rpy</small>`],
+          .map((of) => of.map((k) => `<small>${k}</small> ${numberText('inertia', inertial.inertia[k])}`).join(' ')).join('<br>') + ` ${unitOf('inertia').name}`],
+        inertial && !isZero(inertial.origin.rpy) && ['Inertia axes', `${turned(inertial.origin.rpy)} <small>rpy</small>`],
         link.collisions.length && ['Collision', `${link.collisions.length} shape${link.collisions.length > 1 ? 's' : ''}`],
-        ['Position', `${vec(pose.xyz)} m`],
-        placed && ['In world', `${vec(worldOf(robot.links.get(pick.name).obj))} m`],
+        ['Position', place(pose.xyz)],
+        placed && ['In world', place(worldOf(robot.links.get(pick.name).obj))],
       ]) +
-      `<div class="tt-hint">${hint}</div>`
+      hintLine(hint)
     );
   }
 
@@ -90,34 +102,30 @@ export function describe(pick, robot, { degrees, manual, dragJoint }) {
     const v = robot.getValue(pick.name);
     const out = robot.isOutOfLimits(pick.name);
     const movable = MOVABLE_TYPES.has(j.type);
-    const f = fmtJoint(j, v, degrees);
-    const valueText = j.type === 'prismatic' ? `${f.text} m` : degrees ? `${f.text}° <small>(${n(v, 3)} rad)</small>` : `${f.text} rad <small>(${deg(v)})</small>`;
-    const limText = (x) => {
-      const t = fmtJoint(j, x, degrees);
-      return t.unit === '°' ? `${t.text}°` : `${t.text} ${t.unit}`;
-    };
-    const units = j.type === 'prismatic' ? ['N', 'm/s'] : ['N·m', 'rad/s'];
+    const kinds = jointKinds(j.type);
+    const other = units.angle === 'deg' ? `${n(v, 3)} rad` : angleText(v);
+    const now = `${jointText(j, v)}${j.type === 'prismatic' ? '' : ` <small>(${other})</small>`}`;
     const effortVel = j.limit && (j.limit.effort !== null || j.limit.velocity !== null)
-      ? [j.limit.effort !== null && `${j.limit.effort} ${units[0]}`, j.limit.velocity !== null && `${j.limit.velocity} ${units[1]}`].filter(Boolean).join(' · ')
+      ? [j.limit.effort !== null && valueText(kinds.effort, j.limit.effort), j.limit.velocity !== null && valueText(kinds.speed, j.limit.velocity)].filter(Boolean).join(' · ')
       : null;
-    let hint = 'Click to show in the editor';
-    if (movable && manual) hint = j.mimic ? `Drag or scroll to move (drives <b>${esc(j.mimic.joint)}</b>) · click to edit` : 'Drag or scroll to move (Shift: fine) · Alt-drag to orbit · click to edit';
+    let hint = isViewer() ? 'Click to select' : 'Click to show in the editor';
+    if (movable && manual) hint = j.mimic ? `Drag or scroll to move (drives <b>${esc(j.mimic.joint)}</b>) · click to ${isViewer() ? 'select' : 'edit'}` : `Drag or scroll to move (Shift: fine) · Alt-drag to orbit · click to ${isViewer() ? 'select' : 'edit'}`;
     if (pick.dragging) hint = 'Dragging…';
     return (
       head('joint', pick.name, j.type) +
-      rows([
+      rows('joint', [
         ['Connects', `${esc(j.parent)} → ${esc(j.child)}`],
-        movable && ['Position', `<span class="tt-value">${valueText}</span>${out ? ' <span class="tt-out">outside limits</span>' : robot.isPastSoftLimits(pick.name) ? ' <span class="tt-out">past the soft limits</span>' : ''}`],
-        movable && ['Limits', lim ? `${limText(lim.lower)} … ${limText(lim.upper)}` : j.type === 'continuous' ? 'none (continuous)' : 'missing <limit>'],
+        movable && ['Position', `<span class="tt-value">${now}</span>${out ? ' <span class="tt-out">outside limits</span>' : robot.isPastSoftLimits(pick.name) ? ' <span class="tt-out">past the soft limits</span>' : ''}`],
+        movable && ['Limits', lim ? `${jointText(j, lim.lower)} … ${jointText(j, lim.upper)}` : j.type === 'continuous' ? 'none (continuous)' : 'missing <limit>'],
         effortVel && ['Max', effortVel],
-        j.safety && robot.display.softLimits && ['Safety', safetyText(j, degrees)],
+        j.safety && robot.display.softLimits && ['Safety', safetyText(j)],
         movable && ['Axis', vec(j.axis, 3)],
-        ['Origin xyz', `${vec(j.origin.xyz)} m`],
-        !isZero(j.origin.rpy) && ['Origin rpy', `${vec(j.origin.rpy)} <small>${rpyDeg(j.origin.rpy)}</small>`],
-        j.mimic && ['Mimics', `${esc(j.mimic.joint)} × ${j.mimic.multiplier}${j.mimic.offset ? ` + ${j.mimic.offset}` : ''}`],
-        j.dynamics && ['Dynamics', `damping ${j.dynamics.damping} · friction ${j.dynamics.friction}`],
+        ['Origin xyz', place(j.origin.xyz)],
+        !isZero(j.origin.rpy) && ['Origin rpy', units.angle === 'deg' ? turned(j.origin.rpy) : `${vec(j.origin.rpy)} rad`],
+        j.mimic && ['Mimics', `${esc(j.mimic.joint)} × ${j.mimic.multiplier}${j.mimic.offset ? ` + ${jointText(j, j.mimic.offset)}` : ''}`],
+        j.dynamics && ['Dynamics', `damping ${j.dynamics.damping} · friction ${valueText(kinds.effort, j.dynamics.friction)}`],
       ]) +
-      `<div class="tt-hint">${hint}</div>`
+      hintLine(hint)
     );
   }
 
@@ -129,24 +137,20 @@ export function describe(pick, robot, { degrees, manual, dragJoint }) {
   const scrolls = manual && pj && MOVABLE_TYPES.has(model.joints.get(pj).type);
   return (
     head('frame', pick.name, 'frame') +
-    rows([
+    rows('frame', [
       ['Parent frame', parent ? esc(parent) : `none (root, <i>${esc(model.name)}</i>)`],
-      ['Position', `${vec(pose.xyz)} m`],
-      ['Orientation', `${rpyDeg(pose.rpy)} <small>rpy</small>`],
-      placed && ['In world', `${vec(worldOf(link.obj))} m`],
+      ['Position', place(pose.xyz)],
+      ['Orientation', `${turned(pose.rpy)} <small>rpy</small>`],
+      placed && ['In world', place(worldOf(link.obj))],
       ['Root frame', esc(model.roots[0] || '')],
     ]) +
-    `<div class="tt-hint">Axes: <b style="color:#d03b3b">x</b> <b style="color:#2fa84f">y</b> <b style="color:#2f6fd0">z</b> · ${scrolls ? `scroll to move <b>${esc(pj)}</b> · ` : ''}click to edit</div>`
+    hintLine(`Axes: <b style="color:#d03b3b">x</b> <b style="color:#2fa84f">y</b> <b style="color:#2f6fd0">z</b> · ${scrolls ? `scroll to move <b>${esc(pj)}</b> · ` : ''}click to edit`)
   );
 }
 
 /** Tooltip HTML for a place on a joint's slider where parts collide. hits: [{ a, b, from, to }] */
-export function describeCollisions(j, hits, degrees) {
-  const show = (v) => {
-    const t = fmtJoint(j, v, degrees);
-    return `${t.text}${t.unit === '°' ? '°' : ` ${t.unit}`}`;
-  };
-  return head('joint', 'Collision', j.name) + rows(hits.map(({ a, b, from, to }) => [`${esc(a)} ↔ ${esc(b)}`, `${show(from)} … ${show(to)}`])) +
+export function describeCollisions(j, hits) {
+  return head('joint', 'Collision', j.name) + listed(hits.map(({ a, b, from, to }) => [`${esc(a)} ↔ ${esc(b)}`, `${jointText(j, from)} … ${jointText(j, to)}`])) +
     '<div class="tt-hint">With the other joints as they are now</div>';
 }
 

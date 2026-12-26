@@ -1,4 +1,4 @@
-// A colour picker in the page: an area for the shade, a bar for the hue, the hex code and swatches.
+// A color picker in the page: an area for the shade, a bar for the hue, the hex code and swatches.
 // The browser's own (<input type="color">) looks and works differently everywhere.
 
 /** '#rrggbb' to [hue 0-360, saturation 0-1, brightness 0-1]. */
@@ -25,12 +25,12 @@ export function parseHex(text) {
   return /^[0-9a-f]{3}$/.test(digits) ? `#${[...digits].map((c) => c + c).join('')}` : null;
 }
 
-let last = [0, 0, 0]; // grey and black have no hue of their own: keep the one that was chosen
+let last = [0, 0, 0]; // gray and black have no hue of their own: keep the one that was chosen
 
 /** Fills host. onInput(hex) while choosing, onChange(hex) once it's chosen. swatches: [{ hex, name }] */
 export function colorPicker(host, hex, { swatches, onInput, onChange }) {
   let hsv = hsvToHex(last) === hex ? last : hexToHsv(hex);
-  let before = null; // the colour when a drag began
+  let before = null; // the color when a drag began
   host.innerHTML = `
     <div class="picker-shade" data-field="shade" tabindex="0" role="slider" aria-label="Shade: arrow keys" aria-valuemin="0" aria-valuemax="100"><i></i></div>
     <input class="picker-hue" data-field="hue" type="range" min="0" max="359" aria-label="Hue" />
@@ -44,11 +44,11 @@ export function colorPicker(host, hex, { swatches, onInput, onChange }) {
     shade.setAttribute('aria-valuenow', Math.round(hsv[2] * 100));
     shade.setAttribute('aria-valuetext', `Saturation ${Math.round(hsv[1] * 100)}%, brightness ${Math.round(hsv[2] * 100)}%`);
     hue.value = hsv[0];
-    code.value = now;
+    code.value = code.defaultValue = now;
     for (const b of row.children) b.setAttribute('aria-pressed', b.dataset.hex === now);
   };
   const choose = (next, done) => {
-    last = hsv = next[1] ? next : [hsv[0], next[1], next[2]]; // a grey keeps the hue
+    last = hsv = next[1] ? next : [hsv[0], next[1], next[2]]; // a gray keeps the hue
     show();
     (done ? onChange : onInput)(hsvToHex(hsv));
   };
@@ -81,7 +81,7 @@ export function colorPicker(host, hex, { swatches, onInput, onChange }) {
     choose(at(e), true);
   };
   shade.onpointercancel = () => {
-    if (before) choose(before);
+    if (before) choose(before, true);
     before = null;
   };
   shade.onkeydown = (e) => {

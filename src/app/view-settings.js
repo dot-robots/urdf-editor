@@ -1,7 +1,8 @@
-// The View menu: what's drawn on the robot.
+// What's drawn: the bar under the 3D view, its More menu, and the switches in the Check tab.
 import { $ } from './dom.js';
+import { has } from './features.js';
 
-export function setupViewSettings({ settings, saveSettings, robots, viewer, onMarkerScale, onPartColors, onSoftLimits }) {
+export function setupViewSettings({ settings, saveSettings, robots, viewer, onViewAxes, onMarkerScale, onPartColors, onSoftLimits }) {
   const toggles = {
     showLinks: 'links',
     showJoints: 'joints',
@@ -14,6 +15,7 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onMa
     showPartColors: 'partColors',
     showMasses: 'masses',
     showInertias: 'inertias',
+    showDensity: 'density',
   };
   for (const [id, key] of Object.entries(toggles)) {
     const el = $(id);
@@ -21,19 +23,37 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onMa
     el.addEventListener('change', () => {
       settings.display[key] = el.checked;
       const changed = { [key]: el.checked };
-      // Both colour the parts, so only one at a time.
-      const other = { partColors: 'masses', masses: 'partColors' }[key];
-      if (other && el.checked && settings.display[other]) {
+      // These color the parts, so only one at a time.
+      const coloring = { partColors: 'showPartColors', masses: 'showMasses', density: 'showDensity' };
+      for (const [other, id] of Object.entries(coloring)) {
+        if (!(key in coloring) || other === key || !el.checked || !settings.display[other]) continue;
         settings.display[other] = changed[other] = false;
-        $(other === 'masses' ? 'showMasses' : 'showPartColors').checked = false;
+        $(id).checked = false;
       }
       robots.setDisplay(changed);
       viewer.hoverDirty = true;
-      if (['partColors', 'masses', 'inertias'].includes(key)) onPartColors();
+      if (['partColors', 'masses', 'inertias', 'density'].includes(key)) onPartColors();
       if (key === 'softLimits') onSoftLimits();
       saveSettings();
     });
   }
+  const showWire = () => {
+    for (const b of $('wireSeg').children) {
+      b.classList.toggle('active', b.dataset.wire === settings.display.wire);
+      b.setAttribute('aria-pressed', b.dataset.wire === settings.display.wire);
+    }
+  };
+  const setWire = (wire) => {
+    settings.display.wire = wire;
+    robots.setDisplay({ wire });
+    showWire();
+    onPartColors();
+    saveSettings();
+  };
+  $('wireSeg').addEventListener('click', ({ target }) => target.dataset.wire && setWire(target.dataset.wire));
+  // Plain wires have no colors: then switching the heat map on would do nothing.
+  $('showDensity').addEventListener('change', (e) => e.target.checked && settings.display.wire === 'plain' && setWire('colors'));
+  showWire();
   $('showGrid').checked = settings.grid;
   $('showGrid').addEventListener('change', (e) => {
     settings.grid = e.target.checked;
@@ -49,7 +69,9 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onMa
     saveSettings();
   });
 
-  const worldFrame = () => viewer.setWorldFrame({ visible: settings.originAxes, markerScale: settings.display.markerScale });
+  // A 3D file is shown with its own 0, 0, 0.
+  const worldFrame = () => viewer.setWorldFrame(robots.file ? { visible: true, names: ['origin'], markerScale: 0.5 } : { visible: settings.originAxes, markerScale: settings.display.markerScale });
+  robots.addEventListener('file', worldFrame);
   $('showWorld').checked = settings.originAxes;
   $('showWorld').addEventListener('change', (e) => {
     settings.originAxes = e.target.checked;
@@ -58,14 +80,19 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onMa
   });
   worldFrame();
 
-  const viewAxes = () => viewer.setViewAxes({
-    visible: settings.viewAxes,
-    at: settings.viewAxesAt,
-    onMove(at) {
-      settings.viewAxesAt = at;
-      saveSettings();
-    },
-  });
+  const viewAxes = () => {
+    viewer.setViewAxes({
+      visible: settings.viewAxes,
+      at: settings.viewAxesAt,
+      below: has('tools.look from') ? 30 : 0, // its button
+      onMove(at) {
+        settings.viewAxesAt = at;
+        saveSettings();
+        onViewAxes();
+      },
+    });
+    onViewAxes();
+  };
   $('showViewAxes').checked = settings.viewAxes;
   $('showViewAxes').addEventListener('change', (e) => {
     settings.viewAxes = e.target.checked;
