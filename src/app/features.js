@@ -35,7 +35,7 @@ export const NAMES = {
   'joints tab': ['control mode', 'respect limits', 'resist safety limits', 'angle units', 'zero', 'random', 'set as home', 'filter'],
   'edit tab': ['handles', 'joint', 'safety controller', 'mimic', 'mass and inertia', 'visual shapes', 'collision shapes', 'lift onto the ground'],
   'check tab': ['shapes', 'collisions', 'masses', 'inertia', '3d files', 'wires', 'triangle heat map', 'simplify', 'hidden faces', 'performance'],
-  tools: ['measure', 'align', 'section', 'look at a face', 'fit', 'look from', 'shortcuts'],
+  tools: ['measure', 'align', 'section', 'look at a face', 'material', 'fit', 'look from', 'shortcuts'],
   'shown in 3d': Object.keys(SHOWN),
   'hover card': ['show', 'hint'],
   'hover card.link': ['parent joint', 'child joints', 'geometry', 'material', 'mass', 'center of mass', 'inertia', 'inertia axes', 'collision', 'position', 'in world'],

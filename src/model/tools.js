@@ -1,5 +1,5 @@
 // Measuring, aligning and the section view: their buttons and cards over the 3D view.
-import { Align, FaceView, Measure, SectionView } from '../../vendor/3dview/engine.js';
+import { Align, FaceView, MaterialPick, Measure, SectionView } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
 import { onPage } from '../app/pages.js';
 import { evaluate } from './expression.js';
@@ -16,7 +16,7 @@ const NAMES = {
   world: (p) => `World ${p.world.toUpperCase()} ${p.world.length > 1 ? 'plane' : 'axis'}`,
 };
 
-export function setupTools({ viewer, robots, settings, saveSettings, toast, onJoints, onHome, onEscape, onOpen }) {
+export function setupTools({ viewer, robots, settings, saveSettings, toast, onJoints, onHome, onEscape, onOpen, onMaterial }) {
   // ---- measuring ----
   const usual = () => units.length === 'auto'; // then the switch on the card says m or mm
   const show = (length) => {
@@ -55,7 +55,7 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
   }
 
   // These all take the clicks, so one at a time.
-  const tools = { measure: null, align: null, face: new FaceView(viewer, { onDone: () => open(null) }) };
+  const tools = { measure: null, align: null, face: new FaceView(viewer, { onDone: () => open(null) }), material: new MaterialPick(viewer, { onPick: onMaterial }) };
   function open(name) {
     if (name) onOpen();
     if (name && !$('sectionCard').hidden) $('sectionBtn').click();
@@ -67,6 +67,7 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
     $(`${name}Card`).hidden = !on;
     $(`${name}Btn`).setAttribute('aria-pressed', on);
     tool.setEnabled(on);
+    if (name === 'material') onMaterial(null); // starts and leaves without an outline
   }
   for (const name of Object.keys(tools)) {
     $(`${name}Btn`).addEventListener('click', () => open($(`${name}Card`).hidden ? name : null));
@@ -91,7 +92,10 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
       return;
     }
     if (tools[name].replacing !== null) tools[name].replace(null);
-    else if (tools[name].picks.length) tools[name].clear();
+    else if (tools[name].picks.length) {
+      tools[name].clear();
+      if (name === 'material') onMaterial(null);
+    }
     else open(null);
   }, true); // before the menus close
   tools.measure = measure;
@@ -145,6 +149,7 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
   tools.align = align;
   for (const [name, tool] of Object.entries(tools)) {
     const select = $(`${name}Pick`);
+    if (!select) continue; // the Material tool always picks all the faces with it
     select.value = settings.picks[name];
     tool.setMode(settings.picks[name]);
     select.addEventListener('change', () => {

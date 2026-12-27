@@ -1,6 +1,7 @@
 // The colors in a 3D file, and the same file with one of them changed. Everything else in the file stays as it was.
 // Collada, OBJ's .mtl, glTF, GLB, STEP and 3MF. PLY and STL have no list of colors that could be changed.
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { esc } from './dom.js';
 
 const bytes = (text) => strToU8(text);
 const text = (data) => strFromU8(data);
@@ -30,7 +31,7 @@ function sameColors(colors, extra) {
   return [...groups.values()].filter((g) => g.length > 1);
 }
 
-/** Places in a text, each { name, rgba, from, to, print(rgb) }: writing one is replacing that stretch. */
+/** Places in a text, each { name, rgba, at: [{ from, to, print(rgb) }], nameAt: { from, to, print(name) } }: writing one is replacing that stretch. */
 function inText(source, places) {
   return {
     colors: places.map(({ name, rgba, picture }) => ({ name, rgba, picture })),
@@ -39,7 +40,20 @@ function inText(source, places) {
       for (const { from, to, print } of [...places[i].at].sort((a, b) => b.from - a.from)) out = out.slice(0, from) + print(rgb) + out.slice(to);
       return out;
     },
+    canRename: places.some((p) => p.nameAt),
+    rename(i, name) {
+      const { from, to, print } = places[i].nameAt;
+      return source.slice(0, from) + print(name) + source.slice(to);
+    },
   };
+}
+
+/** Where the name in an XML tag goes. index: of the tag in the text */
+function nameIn(tag, index) {
+  const m = tag.match(/(\sname\s*=\s*)(["'])(.*?)\2/);
+  if (m) return { from: index + m.index + m[1].length, to: index + m.index + m[0].length, print: (name) => `"${esc(name)}"` };
+  const end = index + tag.match(/^<[\w:]+/)[0].length;
+  return { from: end, to: end, print: (name) => ` name="${esc(name)}"` };
 }
 
 function collada(source) {
@@ -65,6 +79,7 @@ function collada(source) {
     blocks.push({ id: attr(block, 'id'), from: index, to: index + block.length, clear });
     places.push({
       name: attr(block, 'name') || attr(block, 'id'),
+      nameAt: nameIn(block.match(/^<material\b[^>]*>/)[0], index), // its id is what the file refers to: that stays
       rgba: readable ? [...rgba, 1].slice(0, 4) : null,
       picture,
       at: readable ? [{ from, to, print: (c) => [...c.map(num), ...rgba.slice(3)].join(' ') }] : [],
@@ -91,7 +106,8 @@ function mtl(source) {
     const picture = /^[ \t]*map_Kd\b/m.test(block[0]);
     if (!kd && !picture) continue;
     const from = kd && block.index + kd.index + kd[1].length;
-    places.push({ name: block[1], rgba: kd ? [...kd[2].trim().split(/\s+/).map(Number), 1] : null, picture, at: kd ? [{ from, to: from + kd[2].length, print: (c) => c.map(num).join(' ') }] : [] });
+    const named = block.index + block[0].indexOf(block[1], block[0].indexOf('newmtl') + 'newmtl'.length);
+    places.push({ name: block[1], nameAt: { from: named, to: named + block[1].length, print: (name) => name }, rgba: kd ? [...kd[2].trim().split(/\s+/).map(Number), 1] : null, picture, at: kd ? [{ from, to: from + kd[2].length, print: (c) => c.map(num).join(' ') }] : [] });
   }
   return inText(source, places);
 }
@@ -117,7 +133,7 @@ function threeMf(source) {
   for (const m of source.matchAll(/<(?:\w+:)?(?:base|color)\b[^>]*?\s(?:displaycolor|color)\s*=\s*"(#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?)"/g)) {
     const from = m.index + m[0].length - 1 - m[1].length;
     const v = [1, 3, 5, 7].map((i) => (m[1].length > i ? parseInt(m[1].slice(i, i + 2), 16) / 255 : 1));
-    places.push({ name: attr(m[0], 'name'), rgba: v, at: [{ from, to: from + m[1].length, print: print(m[1]) }] });
+    places.push({ name: attr(m[0], 'name'), nameAt: /^<(\w+:)?base\b/.test(m[0]) ? nameIn(m[0], m.index) : null, rgba: v, at: [{ from, to: from + m[1].length, print: print(m[1]) }] });
   }
   return inText(source, places);
 }
@@ -133,6 +149,12 @@ function gltf(json) {
   return {
     colors,
     same,
+    canRename: true,
+    rename(i, name) {
+      const next = structuredClone(json);
+      next.materials[i].name = name;
+      return next;
+    },
     combine(groups = same) {
       const next = structuredClone(json);
       const gone = new Map(groups.flatMap(([keep, ...rest]) => rest.map((i) => [i, keep])));
@@ -175,8 +197,11 @@ function glb(data) {
     head.setUint32(16, JSON_CHUNK, true);
     return out;
   };
-  return { ...inside, write: (i, rgb) => pack(inside.write(i, rgb)), combine: (groups) => pack(inside.combine(groups)) };
+  return { ...inside, rename: (i, name) => pack(inside.rename(i, name)), write: (i, rgb) => pack(inside.write(i, rgb)), combine: (groups) => pack(inside.combine(groups)) };
 }
+
+/** An OBJ with a material of its .mtl called something else. */
+export const renameInObj = (data, was, name) => strToU8(strFromU8(data, true).replace(/^([ \t]*usemtl[ \t]+)(.+?)([ \t]*\r?)$/gm, (all, head, used, end) => (used === latinOf(was) ? head + latinOf(name) + end : all)), true);
 
 const TEXT = { dae: collada, mtl, step, stp: step };
 
@@ -184,6 +209,7 @@ const TEXT = { dae: collada, mtl, step, stp: step };
  * @param ext without the dot. data: Uint8Array
  * @returns {{colors: [{name, rgba: [r, g, b, a] | null, picture}], write(i, [r, g, b]): Uint8Array, same: [[i, j]], combine(groups): Uint8Array} | null}
  *   null: no list of colors in this kind. same: materials with the same color, which combine() makes one of, or of the groups it's given.
+ *   canRename, rename(i, name): Uint8Array. Not in STEP, where colors have no names. An OBJ's own file needs renameInObj too.
  *   shortcut: only in Collada, glTF and GLB, add OBJ (two files at once) and 3MF when someone needs them.
  *   rgba is as on the screen, 0 to 1. picture: a texture is what's seen. write: the whole file with that color changed.
  */
@@ -191,26 +217,28 @@ export function readColors(ext, data) {
   // As latin1, so every byte that isn't changed comes out as it went in, whatever the encoding.
   const latin = () => strFromU8(data, true);
   if (TEXT[ext]) {
-    const { colors, write, same = [], combine } = TEXT[ext](latin());
-    return { same, combine: (groups) => strToU8(combine(groups), true), colors: colors.map((c) => ({ ...c, name: utf8(c.name) })), write: (i, rgb) => strToU8(write(i, rgb), true) };
+    const { colors, write, same = [], combine, canRename, rename } = TEXT[ext](latin());
+    return { same, canRename, rename: (i, name) => strToU8(rename(i, latinOf(name)), true), combine: (groups) => strToU8(combine(groups), true), colors: colors.map((c) => ({ ...c, name: utf8(c.name) })), write: (i, rgb) => strToU8(write(i, rgb), true) };
   }
   if (ext === 'gltf') {
     const source = text(data);
-    const { colors, write, same, combine } = gltf(JSON.parse(source));
+    const { colors, write, same, combine, canRename, rename } = gltf(JSON.parse(source));
     const indent = source.match(/^\s*\{\r?\n([ \t]+)/)?.[1];
     const print = (json) => bytes(JSON.stringify(json, null, indent));
-    return { colors, same, write: (i, rgb) => print(write(i, rgb)), combine: (groups) => print(combine(groups)) };
+    return { colors, same, canRename, rename: (i, name) => print(rename(i, name)), write: (i, rgb) => print(write(i, rgb)), combine: (groups) => print(combine(groups)) };
   }
   if (ext === 'glb') return glb(data);
   if (ext === '3mf') {
     const files = unzipSync(data);
     const model = Object.keys(files).find((f) => /^\/?3D\/[^/]*\.model$/i.test(f));
     if (!model) return null;
-    const { colors, write } = threeMf(strFromU8(files[model], true));
-    return { same: [], colors: colors.map((c) => ({ ...c, name: utf8(c.name) })), write: (i, rgb) => zipSync({ ...files, [model]: strToU8(write(i, rgb), true) }) };
+    const { colors, write, canRename, rename } = threeMf(strFromU8(files[model], true));
+    return { same: [], canRename, rename: (i, name) => zipSync({ ...files, [model]: strToU8(rename(i, latinOf(name)), true) }), colors: colors.map((c) => ({ ...c, name: utf8(c.name) })), write: (i, rgb) => zipSync({ ...files, [model]: strToU8(write(i, rgb), true) }) };
   }
   return null;
 }
+/** UTF-8 text as it is in a file that was read as latin1. */
+const latinOf = (name) => strFromU8(strToU8(name), true);
 const utf8 = (name) => {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(strToU8(name, true));

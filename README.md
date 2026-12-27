@@ -70,7 +70,9 @@ The button right of each position and rotation puts a handle on it in the 3D vie
 numbers changes. **Snap to steps** goes by 15°, 45°, 90° or a step you type.
 
 **Materials** tab: every material, its color, opacity, texture and the parts that use it, and the ones
-that are used but not defined. A part's material is chosen in the **Edit** tab. Materials with the same color can be combined into one:
+that are used but not defined. A click on a material outlines the faces it's on in 3D, also for the colors in 3D files.
+The **Material** tool goes the other way: click a face to see its material. Rename one in its **Name** box: every
+part that uses it follows. That works for the materials in Collada, OBJ, glTF, GLB and 3MF files too. A part's material is chosen in the **Edit** tab. Materials with the same color can be combined into one:
 you see which first, and can leave any of them out.
 
 **Colors in the 3D files** are listed under the URDF's, for Collada, OBJ (its `.mtl`), glTF, GLB, STEP and 3MF. Changing one

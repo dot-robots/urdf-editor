@@ -183,7 +183,7 @@
 .tf-tools .dropdown { flex: 1 1 100%; min-width: 0; }
 .tf-tools select { width: 100%; font-weight: 700; }
 .units-check { flex: none; margin: 0; font-size: 12.5px; } .units-check span:last-child { padding-top: 3px; } .pane-head .btn { flex: none; white-space: nowrap; }
-.tf-tools select, .settings-menu select, .params select, .params input {
+.tf-tools select, .settings-menu select, .params select, .params input, .param input[type=text] {
   box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; padding: 6px 7px 4px; background-color: var(--surface-2); color: var(--ink);
 }
 .params { flex: 1; min-height: 0; overflow: auto; margin: 0 -6px; padding: 0 6px; font-size: 13px; }
@@ -245,7 +245,9 @@
 .view-menu .menu-pop { right: 0; top: auto; bottom: calc(100% + 10px); width: 330px; max-width: calc(100vw - 24px); max-height: calc(100vh - 180px); overflow: auto; padding: 14px; box-sizing: border-box; }
 .icon-btn[aria-pressed='true'] { background: var(--black); border-color: var(--black); color: var(--white); }
 .viewport { container-type: inline-size; }
-@container (max-width: 480px) { .hud-top-right .icon-btn > span { display: none; } .hud-cards { width: 254px; } }
+/* Five tools with their names need this much. */
+@container (max-width: 570px) { .hud-top-right .icon-btn > span { display: none; } }
+@container (max-width: 480px) { .hud-cards { width: 254px; } }
 
 .measure-picks { margin: 8px 0; padding-left: 18px; font-size: 12px; }
 .measure-picks small, .mass-list small { display: block; font-size: 11px; font-weight: 400; color: var(--ink-3); }
@@ -466,6 +468,7 @@ select.in-part-color { box-shadow: inset 5px 0 var(--part); }
 .shape-row .check { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 400; } .shape-row .dot-range { flex: none; width: 84px; }
 .shape-row .checkbox { flex: none; }
 .shape-row output { flex: none; width: 44px; font-size: 12px; text-align: right; color: var(--ink-3); }
+.collision-card .material-title { display: flex; align-items: center; gap: 8px; } .material-title i { flex: none; width: 16px; height: 16px; border-radius: 5px; border: 1px solid rgba(128, 128, 128, 0.4); } .material-title span { min-width: 0; overflow-wrap: anywhere; }
 .check-item:first-child { border-top: 0; padding-top: 0; }
 .check-card { padding: 12px 0 0; font-size: 13px; }
 .tab-count { margin-left: 5px; padding: 1px 5px 0; border-radius: 999px; background: var(--red); color: #fff; font-size: 11px; }

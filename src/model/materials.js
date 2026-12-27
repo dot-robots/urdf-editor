@@ -4,6 +4,7 @@ import { reviewGroups } from '../app/combine.js';
 import { $, esc } from '../app/dom.js';
 import { typingIn } from '../app/typing.js';
 import { groupBy } from '../app/mesh-colors.js';
+import { partsIn } from './marked.js';
 import { standard } from './units.js';
 
 const byte = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0');
@@ -48,8 +49,8 @@ export function sameMaterials(materials, names = materials.keys()) {
   });
 }
 
-/** onCombine(groups), onEdit(edits, message), onAdd(xml), onReveal(place), preview(uses, hex) */
-export function setupMaterials({ editor, robots, toast, onCombine, onEdit, onAdd, onReveal, preview }) {
+/** onCombine(groups), onEdit(edits, message), onAdd(xml), onReveal(place), preview(uses, hex), onMark(key): outline what it's on, or null */
+export function setupMaterials({ editor, robots, toast, onCombine, onEdit, onAdd, onReveal, onMark, preview }) {
   const el = $('materialList');
   let current = null; // the key of the one that's open
   let materials = new Map();
@@ -164,6 +165,7 @@ export function setupMaterials({ editor, robots, toast, onCombine, onEdit, onAdd
       current = current === m.key ? null : m.key;
       render();
       if (current) onReveal(m.defs[0] || m.places[0]);
+      onMark(current); // after the code's cursor, which takes the outline off
     } else if (e.target.closest('[data-use]')) onReveal(m.uses[e.target.closest('[data-use]').dataset.use]);
     else if (e.target.closest('[data-delete]')) onEdit(m.places.map((p) => ({ path: p.path, attrs: null })));
   });
@@ -184,17 +186,27 @@ export function setupMaterials({ editor, robots, toast, onCombine, onEdit, onAdd
     el.querySelector('.material.open')?.scrollIntoView({ block: 'nearest' });
   });
 
+  function open(key) {
+    current = key;
+    render();
+    el.querySelector('.material.open')?.scrollIntoView({ block: 'nearest' });
+  }
+
   return {
     render,
+    open,
+    keyAt: (link, index) => [...materials.values()].find((m) => m.uses.some((u) => u.link === link && u.index === index))?.key,
+    lookOf(key) {
+      const m = materials.get(key);
+      return m && { name: m.name, hex: m.rgba && toHex(m.rgba) };
+    },
+    partsOf: (key) => (materials.get(key)?.uses || []).flatMap((u) => partsIn(robots.active.view?.links.get(u.link)?.visual.children[u.index], () => true)),
     rowsOf: (link) => [...el.querySelectorAll('.material')].filter((row) => materials.get(row.dataset.key)?.uses.some((u) => u.link === link)),
     /** Open the material of what the cursor in the code is on. */
     follow(target) {
       const name = target?.kind === 'material' ? target.name
         : [...materials.values()].find((m) => m.uses.some((u) => u.link === (target?.link ?? (target?.kind === 'link' && target.name)) && (target.kind !== 'visual' || u.index === target.index)))?.key;
-      if (!name || name === current) return;
-      current = name;
-      render();
-      el.querySelector('.material.open')?.scrollIntoView({ block: 'nearest' });
+      if (name && name !== current) open(name);
     },
   };
 }

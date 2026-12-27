@@ -24,6 +24,7 @@ import { JointPanel, sliderRange } from './joints.js';
 import { setupGround } from './ground.js';
 import { homeEdits } from './home.js';
 import { setupInertias, setupMasses } from './masses.js';
+import { setupMarked } from './marked.js';
 import { setupMaterials } from './materials.js';
 import { ParamsPanel } from './params.js';
 import { PoseHistory } from './poses.js';
@@ -363,6 +364,8 @@ export function createModel(app) {
       editorTarget = target;
       params.follow(target);
       materials.follow(target);
+      if (target?.kind === 'material') marked.mark(materials, target.name);
+      else marked.clear();
       applyEditorTarget();
     },
   });
@@ -505,6 +508,7 @@ export function createModel(app) {
       textFile.close();
       editor.reveal(place.from + 1, place.from + 1 + 'material'.length);
     },
+    onMark: (key) => marked.mark(materials, key),
     preview(uses, hex) {
       if (settings.display.partColors || settings.display.masses) return;
       for (const { link, index } of uses) {
@@ -515,11 +519,14 @@ export function createModel(app) {
   const meshColors = setupMeshColors({
     robots,
     settings,
-    onEdit: editFile,
+    toast,
+    onEdit: editFiles,
     onMesh: meshFile.open,
     onPick: (link) => reveal('link', link),
     onFileColors: (uses) => write(() => uses.map((u) => editor.setMaterial(u.link, u.index, null)).every(Boolean)),
+    onMark: (key) => marked.mark(meshColors, key),
   });
+  const marked = setupMarked({ viewer, robots, materials, meshColors, onOpen: () => !isViewer() && !robots.file && app.setTab('materials') });
   const editPart = (link) => {
     if (!isViewer()) {
       app.setTab('edit');
@@ -564,7 +571,8 @@ export function createModel(app) {
     toast,
     onHome: homeAll,
     onOpen: () => handle.hide(),
-    onEscape: () => handle.hide() || optimize.stop() || meshFile.escape(),
+    onMaterial: marked.onPick,
+    onEscape: () => handle.hide() || marked.clear() || optimize.stop() || meshFile.escape(),
     onJoints(values) {
       const e = robots.active;
       moving(e);
@@ -863,7 +871,8 @@ export function createModel(app) {
   function applyEditorTarget() {
     const e = robots.active;
     for (const x of robots.entries) if (x !== e) x.view?.setEditorTarget(null);
-    if (!e?.view || !editorTarget || robots.file || (settings.editorCollapsed && !isViewer())) {
+    // A material has an outline of its own: see marked.js.
+    if (!e?.view || !editorTarget || editorTarget.kind === 'material' || robots.file || (settings.editorCollapsed && !isViewer())) {
       e?.view?.setEditorTarget(null);
       viewer.setFocus([]);
       return;

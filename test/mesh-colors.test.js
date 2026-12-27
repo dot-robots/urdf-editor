@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { readColors } from '../src/app/mesh-colors.js';
+import { readColors, renameInObj } from '../src/app/mesh-colors.js';
 
 const near = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 0.002, `${a} is not ${b}`));
 /** One color changed: the others stay, and so does the rest of the file. */
@@ -80,4 +80,15 @@ test('one can be left out of a group', () => {
   const next = JSON.parse(strFromU8(found.combine([[0, 2]])));
   assert.deepEqual(next.materials.map((m) => m.name), ['a', 'b']);
   assert.deepEqual(next.meshes[0].primitives.map((p) => p.material), [0, 1, 0]);
+});
+
+test('renaming a material', () => {
+  const rename = (ext, text, name, i = 0) => strFromU8(readColors(ext, strToU8(text)).rename(i, name));
+  const dae = (tag) => `<effect id="e"><phong><diffuse><color>1 0 0 1</color></diffuse></phong></effect><material ${tag}><instance_effect url="#e"/></material>`;
+  assert.equal(rename('dae', dae('id="m" name="old"'), 'A & ü'), dae('id="m" name="A &amp; ü"'));
+  assert.equal(rename('dae', dae('id="m"'), 'new'), dae('name="new" id="m"'));
+  assert.equal(rename('mtl', 'newmtl a\nKd 1 0 0\n newmtl  mtl \r\nKd 0 1 0\n', 'b', 1), 'newmtl a\nKd 1 0 0\n newmtl  b \r\nKd 0 1 0\n');
+  assert.equal(JSON.parse(rename('gltf', '{"materials":[{"name":"a"}]}', 'b')).materials[0].name, 'b');
+  assert.equal(strFromU8(renameInObj(strToU8('usemtl a\nf 1 2 3\nusemtl ab\r\nusemtl a\r\n'), 'a', 'ü')), 'usemtl ü\nf 1 2 3\nusemtl ab\r\nusemtl ü\r\n');
+  assert.ok(!readColors('step', strToU8("#1=COLOUR_RGB('',1.,0.,0.);")).canRename);
 });

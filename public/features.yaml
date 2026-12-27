@@ -75,6 +75,7 @@ tools:                      # over the 3D view
   align: on
   section: on
   look at a face: on
+  material: on              # click a face to see its material
   fit: on
   look from: on
   shortcuts: on
