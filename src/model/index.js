@@ -158,6 +158,22 @@ export function createModel(app) {
     toast(`${e.name} is back to ${e.source === 'path' ? 'the saved file' : sampleOf(e) ? 'the example' : 'how it was opened'}. Undo brings your changes back.`);
   }
 
+  /** Mark in the side panel what's pointed at in 3D: a link, and the joint that moves it. */
+  let pointed = { rows: [] };
+  function pointAt(link, joint = null) {
+    panel.setHot(joint);
+    if (pointed.link === link && pointed.joint === joint && pointed.rows.every((r) => r.isConnected)) return;
+    for (const r of pointed.rows) r.classList.remove('pointed');
+    tree.setHot(link);
+    const rows = link === null ? [] : [...$('sidePanel').querySelectorAll(`[data-link="${CSS.escape(link)}"]:not(.tf-row)`), ...materials.rowsOf(link)];
+    for (const r of rows) r.classList.add('pointed');
+    pointed = { link, joint, rows };
+    // Not away from what's being typed there.
+    if (document.activeElement.closest('#sidePanel input:not([type=range], [type=checkbox])')) return;
+    if (joint) panel.scrollTo(joint);
+    rows.find((r) => r.offsetParent)?.scrollIntoView({ block: 'nearest' });
+  }
+
   /** The tree, the form, and the colors of the parts in it and in the code. The URDF itself keeps its own colors. */
   function showParts() {
     const view = robots.active?.view;
@@ -804,15 +820,17 @@ export function createModel(app) {
   // ---- save under another name ----
   let savingAs = null;
   const onServer = () => backend.server && !backend.info.readOnly;
+  /** The name in its URDF, for files. */
+  const fileName = (e) => (e.model?.name || e.name || 'robot').trim().replace(/[^\p{L}\p{N}_.-]+/gu, '_').replace(/^\.+/, '') || 'robot';
   /** Opened with its meshes from this computer: those aren't on the server, so the new URDF goes in the download. */
   const inPackage = (e) => !!e.upload && !!e.meshLib.urdfPath && (e.upload.entries.length > 1 || e.upload.zips.length > 0);
   function openSaveAs() {
     const e = robots.active;
     if (!e || $('saveAsBtn').disabled || $('saveAsDialog').open) return;
+    flushParse();
     savingAs = e;
     const toServer = onServer() && !inPackage(e);
-    const file = (e.path || (inPackage(e) && e.meshLib.urdfPath) || e.name || 'robot').split('/').pop();
-    $('saveAsName').value = `${file.replace(/(\.urdf)?(\.xacro|\.xml)?$/i, '')}_copy`;
+    $('saveAsName').value = `${fileName(e)}_copy`;
     $('saveAsFolderRow').hidden = !toServer;
     $('saveAsHost').textContent = backend.info?.hostname || '';
     $('saveAsFolder').value = e.path ? e.path.split('/').slice(0, -1).join('/') || '/' : `${backend.info?.home || ''}/urdf`;
@@ -840,7 +858,7 @@ export function createModel(app) {
       if (inPackage(e)) {
         const path = [...e.meshLib.urdfPath.split('/').slice(0, -1), name].join('/');
         if (e.upload.entries.some((x) => x.path.toLowerCase() === path.toLowerCase())) return fail(`${name} is already in the package. Choose another name.`);
-        const pack = await packUpload(e.upload, new Map([[path, e.text]]));
+        const pack = await packUpload(e.upload, new Map([[path, e.text]]), fileName(e));
         download(pack.name, pack.content);
       } else if (onServer()) {
         await robots.saveAs(e, `${$('saveAsFolder').value.trim().replace(/\/+$/, '')}/${name}`);
@@ -858,8 +876,9 @@ export function createModel(app) {
   /** What was opened, with the edits in it: a URDF, or a zip of the folder, package or zip it's from. */
   async function downloadRobot(e) {
     const { upload } = e;
+    flushParse(); // the name may have just been typed
     textFile.flush();
-    const alone = `${(e.name || 'robot').replace(/[^\w.-]+/g, '_')}.urdf`;
+    const alone = `${fileName(e)}.urdf`;
     const withFiles = upload?.entries.some((x) => x.edited); // meshes that were added to it, and changed
     if (!upload || (!e.meshLib.urdfPath && !withFiles)) return download(alone, textOf(e));
     const edits = new Map(e.meshLib.urdfPath ? [] : [[alone, textOf(e)]]);
@@ -872,7 +891,7 @@ export function createModel(app) {
       if (isXacro(path)) toast(`The edited ${x.name} is in ${urdfBeside(path, upload).split('/').pop()}, next to its xacro.`);
     }
     try {
-      const { name, content } = await packUpload(upload, edits);
+      const { name, content } = await packUpload(upload, edits, fileName(e));
       download(name, content);
     } catch (err) {
       toast(`Couldn't make the download: ${err.message}`, true);
@@ -1033,8 +1052,7 @@ export function createModel(app) {
     },
     /** Jump the editor to a link or joint (the viewer's double-click opens the editor at a part). */
     reveal,
-    setHot: (name) => panel.setHot(name),
-    setHotLink: (name) => tree.setHot(name),
+    pointAt,
     showParts,
     refreshJoints: () => syncPanel(true),
     booted() {

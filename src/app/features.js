@@ -8,6 +8,7 @@ const SHOWN = {
   'collision shapes': ['display.collision'], links: ['display.links'], 'part colors': ['display.partColors'], limits: ['display.limits'],
   'safety limits': ['display.softLimits'], grid: ['grid'], 'world frame': ['originAxes'], 'view axes': ['viewAxes'],
   'mesh opacity': ['display.opacity', 1], 'marker size': ['display.markerScale', 1],
+  'detail while moving': ['movingDetail', 3],
 };
 /** Settings that are like this when all of these features aren't there. */
 const FORCED = [

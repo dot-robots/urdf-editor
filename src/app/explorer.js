@@ -4,25 +4,27 @@ import { $, esc } from './dom.js';
 import { isUrdf, isXacro } from './files.js';
 import { isMesh } from './package-files.js';
 
-/** onOpen(path), onMesh(path), onText(path); openPath(): the path that's open as text or in 3D */
-export function setupExplorer({ robots, onOpen, onMesh, onText, openPath }) {
+/** onUrdf(): back to the robot's own code, onOpen(path), onMesh(path), onText(path); openPath(): the path that's open as text or in 3D */
+export function setupExplorer({ robots, onUrdf, onOpen, onMesh, onText, openPath }) {
   const el = $('files');
   let shown = null;
 
   $('fileTree').addEventListener('click', (e) => {
     const { open, mesh, text } = e.target.closest('button')?.dataset || {};
     if (open) onOpen(open);
+    else if (e.target.closest('[data-own]')) onUrdf();
     else if (mesh) onMesh(mesh);
     else if (text) onText(text);
   });
 
   function render() {
-    const { upload, meshLib: lib } = robots.active || {};
+    const { upload, name, meshLib: lib } = robots.active || {};
+    const own = upload && !lib.urdfPath; // the robot isn't one of the files: they were added to it
     const current = openPath() || lib?.urdfPath;
-    const key = upload && [current, lib.urdfPath, robots.activeId, upload.entries.map((x) => x.path + (x.edited ? '*' : '')).join('|')].join('|');
+    const key = upload && [current, lib.urdfPath, robots.activeId, name, upload.entries.map((x) => x.path + (x.edited ? '*' : '')).join('|')].join('|');
     if (key === shown) return;
     shown = key;
-    el.hidden = !(upload?.entries.length > 1);
+    el.hidden = !(upload?.entries.length > (own ? 0 : 1));
     if (el.hidden) return;
     $('fileCount').textContent = upload.entries.length;
 
@@ -55,7 +57,7 @@ export function setupExplorer({ robots, onOpen, onMesh, onText, openPath }) {
     // The folders someone opened stay open.
     const opened = new Set([...tree.querySelectorAll('details[open]')].map((d) => d.dataset.dir));
     const { scrollTop } = tree;
-    tree.innerHTML = folder(root, '');
+    tree.innerHTML = folder(root, '') + (own ? `<div class="file-row"><button type="button" class="file robot ${current ? '' : 'current'}" data-own title="The robot these files were added to">${esc(name)}</button></div>` : '');
     for (const d of tree.querySelectorAll('details')) d.open ||= opened.has(d.dataset.dir);
     tree.scrollTop = scrollTop;
     tree.querySelector('.current')?.scrollIntoView({ block: 'nearest' });

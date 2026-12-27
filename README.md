@@ -33,7 +33,10 @@ The switch at the top, or `#viewer` and `#editor` in the address. They share wha
   **drag the robot with the mouse**. Grabbing a link moves the nearest movable joint above it.
   Scrolling over a joint marker (or its frame axes) steps that joint instead of zooming.
 - **Position & limit markers:** arcs for revolute joints, rings for continuous, tracks for
-  prismatic. The hovered/dragged joint is drawn on top of the meshes.
+  prismatic. The hovered/dragged joint is drawn on top of the meshes. With **Part colors** on, each joint is half in the
+  color of its parent link and half, where its axis points, in its child's.
+- Point at a part in 3D and it's marked in the side panel's open tab. **Details card**, under **More**, shows more about it beside the pointer.
+- **↺** beside a joint that isn't at 0 puts just that one back; **Zero** does it for all of them.
 - **Respect joint limits** checkbox. Out-of-range values turn red.
 - **Safety controller:** soft limits are amber on the 3D marker and the slider, with the gains below it.
   **More → Safety limits** (under the 3D view) hides all of it. With **Resist past safety limits**, a slider sticks at the
@@ -73,7 +76,7 @@ and neither can those of a robot opened by its path. Combining the same colors i
 seen from any of them turns red and the rest faint, or red wires with **Wires** on. Nothing changes until you choose **Delete**, and
 undo brings it back. The panel then has the file size and the number of triangles beside the original's. The slider adds what can barely be seen, such as through a screw hole. It works for STL, Collada and OBJ.
 
-**Other files:** click one in the list over the code. Text files can be edited, and a 3D file opens in the 3D view instead of the
+**Other files:** click one in the list over the code. Meshes you add later are listed there too. Text files can be edited, and a 3D file opens in the 3D view instead of the
 robot: the side panel then has its origin, size, triangles, colors and the parts that use it, and **‹ Robot** or Esc goes back (also from **Look at the 3D file** in the Edit tab). The usual kinds in a ROS package have colored code
 (XML, YAML, Python, C++, CMake, JSON, shell, Markdown…). A CSV has a **Table** button. A URDF or xacro
 opens as a robot; **text** beside a xacro edits the xacro itself. Changed files are kept with the robot and are in the download.
@@ -115,7 +118,8 @@ Over the 3D view:
 pointer while you scroll the page stays as it is. A continuous joint rolls over: hold it past the end and it
 keeps turning, bring the pointer back and the thumb is under it again.
 
-**Big robots:** when drawing is slow, detailed meshes are drawn simpler while something moves.
+**Big robots:** when drawing is slow, detailed meshes are drawn simpler while something moves. **Detail while moving**, under **More** in the bar
+below the 3D view, sets how simple, up to full detail; it shows you as you move it.
 
 **Set as home** (Joints tab, or for one joint in the Edit tab): where the joints are now becomes 0. The
 origins, limits, soft limits and mimic offsets change so that nothing else does.
@@ -197,7 +201,8 @@ It keeps things simple, it isn't a lock: someone who knows how can still reach t
 
 `npm run dev` (or any static copy of `dist/`) still works on its own. The robots are kept in
 the browser, and robots are opened from files instead of paths. **Download** gives back what you
-opened with your edits in it: a URDF, or a zip of the folder, package or zip it came from. An edited
+opened with your edits in it: a URDF, or a zip of the folder, package or zip it came from, with the robot's name (`<robot name="…">`) as its file name.
+The files in a zip keep their names. An edited
 xacro is added as a URDF next to it.
 For development against the server, run the server on port 8081 and `npm run dev`
 (port 5174); `/api` is proxied to it.

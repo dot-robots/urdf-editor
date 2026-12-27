@@ -112,6 +112,7 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded, files 
       keep(e.upload);
       toast(`Added ${entries.length} file${entries.length > 1 ? 's' : ''} to ${e.name}`);
       robots.rebuild(e);
+      robots.emit('list'); // now, as keeping big files takes a while
       robots.emit('save');
     } catch (err) {
       toast(err.message, true);

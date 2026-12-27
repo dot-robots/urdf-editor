@@ -89,20 +89,20 @@ robots.addEventListener('active', rememberActive);
 // ---- tooltip -------------------------------------------------------------------------------------------
 function showTooltip() {
   const robot = state.hover?.pick.robot;
-  if (!state.hover || !robot || robot.disposed || robot === robots.file || !has('hover card.show')) {
+  if (!state.hover || !robot || robot.disposed || robot === robots.file) {
     tooltip.hide();
-    model.setHot(null);
-    model.setHotLink(null);
+    model.pointAt(null);
     return;
   }
   const { pick, x, y } = state.hover;
   const exists = pick.kind === 'joint' ? robot.joints.has(pick.name) : robot.links.has(pick.name);
   if (!exists) return tooltip.hide();
   const dragJoint = pick.kind === 'link' ? robot.findDriveJoint(pick.name) : null;
-  tooltip.show(describe(pick, robot, { manual: settings.manual, dragJoint }), x, y);
+  if (settings.hoverCard && has('hover card.show')) tooltip.show(describe(pick, robot, { manual: settings.manual, dragJoint }), x, y);
+  else tooltip.hide();
   if (robot.entry !== robots.active) return;
-  model.setHot(pick.kind === 'joint' ? pick.name : settings.manual ? dragJoint : null);
-  model.setHotLink(pick.kind === 'joint' ? robot.joints.get(pick.name).data.child : pick.name);
+  if (pick.kind === 'joint') model.pointAt(robot.joints.get(pick.name).data.child, pick.name);
+  else model.pointAt(pick.name, dragJoint);
 }
 
 // ---- the robots changed ----------------------------------------------------------------------------------

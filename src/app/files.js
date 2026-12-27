@@ -89,12 +89,13 @@ function zipAttributes(data) {
 /**
  * What was uploaded, with edits in it: one file as that file, anything else as a zip.
  * @param edits Map of path -> text; new paths are added
+ * @param {string} robot what to call it, without .zip or .urdf
  * @returns {Promise<{name: string, content: Blob|File}>}
  */
-export async function packUpload({ entries, zips }, edits) {
+export async function packUpload({ entries, zips }, edits, robot) {
   if (entries.length === 1 && !zips.length && !(edits.size && entries[0].edited)) {
     const [path, text] = [...edits][0] || [entries[0].path, null];
-    return { name: path.split('/').pop(), content: text === null ? entries[0].file : new Blob([text]) };
+    return { name: robot + path.match(/(\.urdf)?\.\w+$|$/)[0], content: text === null ? entries[0].file : new Blob([text]) };
   }
   const files = {};
   for (const z of zips) { // from the zip itself, for what isn't used here, such as .git
@@ -107,14 +108,9 @@ export async function packUpload({ entries, zips }, edits) {
   for (const { path, file } of loose) files[path] = [await bytes(file), { mtime: file.lastModified }];
   for (const [path, text] of edits) files[path] = [strToU8(text), { ...files[path]?.[1], mtime: Date.now() }];
 
-  let name = 'robot.zip';
   let out = files;
-  const top = new Set(Object.keys(files).map((p) => (p.includes('/') ? p.split('/')[0] : '')));
-  if (zips.length === 1 && !loose.length) {
-    name = zips[0].file.name;
-    out = Object.fromEntries(Object.entries(files).map(([p, f]) => [p.slice(zips[0].folder.length), f]));
-  } else if (top.size === 1 && !top.has('')) name = `${[...top][0]}.zip`;
-  return { name, content: new Blob([await run(zip, out)], { type: 'application/zip' }) };
+  if (zips.length === 1 && !loose.length) out = Object.fromEntries(Object.entries(files).map(([p, f]) => [p.slice(zips[0].folder.length), f]));
+  return { name: `${robot}.zip`, content: new Blob([await run(zip, out)], { type: 'application/zip' }) };
 }
 
 /** The ROS packages among the files. ros: 'ROS 1', 'ROS 2' or 'ROS 1 + 2' */

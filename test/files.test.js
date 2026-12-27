@@ -37,19 +37,21 @@ test('the download is the upload with the edits in it', async () => {
   const original = { 'arm.urdf': 'old', 'meshes/a.stl': 'x', '.git/HEAD': 'ref' };
   const script = [strToU8('run'), { os: 3, attrs: (0o100755 << 16) >>> 0 }];
   const file = new File([zipSync({ ...Object.fromEntries(Object.entries(original).map(([k, v]) => [k, strToU8(v)])), 'go.sh': script })], 'arm.zip');
-  const out = await packUpload(await filesFromInput({ files: [file] }), new Map([['arm/arm.urdf', 'new']]));
-  assert.equal(out.name, 'arm.zip');
+  const out = await packUpload(await filesFromInput({ files: [file] }), new Map([['arm/arm.urdf', 'new']]), 'my_bot');
+  assert.equal(out.name, 'my_bot.zip');
   assert.deepEqual(await unpacked(out), { ...original, 'go.sh': 'run', 'arm.urdf': 'new' });
   const raw = Buffer.from(await out.content.arrayBuffer());
   assert.ok(raw.includes(Buffer.from([0, 0, 0xed, 0x81])), 'go.sh is still executable');
 
   const inFolder = (path, text) => Object.assign(new File([text], path.split('/').pop()), { webkitRelativePath: path });
   const folder = await filesFromInput({ files: [inFolder('bot/a.urdf', 'old'), inFolder('bot/m/a.stl', 'x')] });
-  const packed = await packUpload(folder, new Map([['bot/a.urdf', 'new']]));
-  assert.equal(packed.name, 'bot.zip');
+  const packed = await packUpload(folder, new Map([['bot/a.urdf', 'new']]), 'my_bot');
+  assert.equal(packed.name, 'my_bot.zip');
   assert.deepEqual(await unpacked(packed), { 'bot/a.urdf': 'new', 'bot/m/a.stl': 'x' });
 
-  const alone = await packUpload(await filesFromInput({ files: [new File(['old'], 'a.urdf')] }), new Map([['a.urdf', 'new']]));
-  assert.equal(alone.name, 'a.urdf');
+  const alone = await packUpload(await filesFromInput({ files: [new File(['old'], 'a.urdf')] }), new Map([['a.urdf', 'new']]), 'my_bot');
+  assert.equal(alone.name, 'my_bot.urdf');
   assert.equal(await alone.content.text(), 'new');
+  const xacro = await packUpload(await filesFromInput({ files: [new File(['old'], 'a.urdf.xacro')] }), new Map(), 'v1.2');
+  assert.equal(xacro.name, 'v1.2.urdf.xacro');
 });

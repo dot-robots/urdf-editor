@@ -9,8 +9,10 @@ export const STORE = { settings: SETTINGS, legacyUrdf: 'dot-viewer:urdf', histor
 const DEFAULTS = {
   display: { ...DEFAULT_DISPLAY },
   navigation: 'default', // whose mouse controls (NAVIGATION in 3dview)
+  movingDetail: 3, // of a model that's too slow to draw: MOVING in view-settings.js
   grid: true,
   perspective: true,
+  hoverCard: false, // what's known of a part, beside the pointer
   originAxes: false, // the world frame, at its origin
   meshInfo: false, // the Mesh files card
   performance: false, // the Performance card

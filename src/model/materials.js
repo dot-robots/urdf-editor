@@ -180,6 +180,7 @@ export function setupMaterials({ editor, robots, toast, onCombine, onEdit, onAdd
 
   return {
     render,
+    rowsOf: (link) => [...el.querySelectorAll('.material')].filter((row) => materials.get(row.dataset.key)?.uses.some((u) => u.link === link)),
     /** Open the material of what the cursor in the code is on. */
     follow(target) {
       const name = target?.kind === 'material' ? target.name

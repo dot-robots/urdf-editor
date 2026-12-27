@@ -186,6 +186,7 @@
                 <label data-feature="shown in 3d.part colors" class="toggle"><input type="checkbox" id="showPartColors" /><span class="switch"></span><span class="toggle-text">Part colors<small>matched in the code</small></span></label>
                 <label data-feature="shown in 3d.limits" class="toggle"><input type="checkbox" id="showLimits" /><span class="switch"></span><span class="toggle-text">Limits<small>position &amp; range</small></span></label>
                 <label data-feature="shown in 3d.safety limits" class="toggle"><input type="checkbox" id="showSoftLimits" /><span class="switch"></span><span class="toggle-text">Safety limits<small>soft limits &amp; gains</small></span></label>
+                <label data-feature="hover card.show" class="toggle"><input type="checkbox" id="showHoverCard" /><span class="switch"></span><span class="toggle-text">Details card<small>beside the pointer</small></span></label>
               </div></div>
               <div data-group><h4>Around it</h4>
               <div class="toggle-grid">
@@ -196,6 +197,10 @@
               <div class="range-field" data-feature="shown in 3d.mesh opacity">
                 <div class="range-head"><span>Mesh opacity</span><output id="opacityOut"></output></div>
                 <input type="range" id="opacity" min="0" max="1" step="0.01" class="dot-range" />
+              </div>
+              <div class="range-field" data-feature="shown in 3d.detail while moving" title="A model that’s too slow to draw is made simpler while it moves, and is whole again when it stops. Move this to see how it looks.">
+                <div class="range-head"><span>Detail while moving</span><output id="movingOut"></output></div>
+                <input type="range" id="movingDetail" min="0" max="6" step="1" class="dot-range" aria-label="Detail while moving" />
               </div>
               <div class="range-field robot-only" data-feature="shown in 3d.marker size">
                 <div class="range-head"><span>Marker size</span><output id="markerOut"></output></div>

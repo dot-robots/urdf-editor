@@ -1,5 +1,6 @@
 import { MOVABLE_TYPES, jointLimits, softLimits } from '../../vendor/3dview/engine.js';
 import { esc } from '../app/dom.js';
+import { has } from '../app/features.js';
 import { fmtJoint, jointKinds, jointText, unitOf } from './units.js';
 import { pulledTo, resisted } from './resist.js';
 import { behind, rollFade, rolled, spinRate, wrapped } from './roll.js';
@@ -205,6 +206,7 @@ export class JointPanel {
           <button class="joint-name" data-name="${esc(j.name)}" data-find="joint" title="${esc(j.name)}: click to select it">${esc(j.name)}</button>
           <span class="joint-type ${j.type}" title="${j.type}">${TYPE_SHORT[j.type] || j.type}</span>
           <span class="warn-badge" title="Outside the joint limits">!</span>
+          ${controllable && has('joints tab.zero') ? `<button type="button" class="joint-zero" title="Back to 0" aria-label="Zero ${esc(j.name)}">↺</button>` : ''}
           <input class="joint-value" type="number" step="any" aria-label="${esc(j.name)} value" />
           <span class="joint-unit"></span>
         </div>
@@ -254,6 +256,10 @@ export class JointPanel {
           if (e.key === 'Enter') input.blur();
         });
       }
+      row.querySelector('.joint-zero')?.addEventListener('click', () => {
+        slider.focus({ preventScroll: true }); // the button goes away
+        this.onInput(j.name, 0);
+      });
       row.querySelector('.joint-name').addEventListener('click', () => this.onReveal(j.name));
       row.addEventListener('pointerenter', () => this.onHover(j.name));
       row.addEventListener('pointerleave', () => this.onHover(null));
@@ -307,6 +313,11 @@ export class JointPanel {
     if (document.activeElement !== input) input.value = f.text;
     row.querySelector('.joint-unit').textContent = f.unit;
     input.disabled = !manual || !r.controllable;
+    const zero = row.querySelector('.joint-zero');
+    if (zero) {
+      const [lo, hi] = sliderRange(j, respectLimits); // 0 may be outside: then it's as near as it gets
+      zero.classList.toggle('away', manual && Math.abs(v - Math.min(hi, Math.max(lo, 0))) > 1e-6);
+    }
 
     if (slider) {
       const [lo, hi] = sliderRange(j, respectLimits);

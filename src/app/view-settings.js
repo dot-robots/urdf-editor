@@ -2,6 +2,9 @@
 import { $ } from './dom.js';
 import { has } from './features.js';
 
+// Detail while moving, each twice as fine as the one before.
+const MOVING = ['Fastest', 'Low', 'Medium', 'High', 'Higher', 'Highest', 'Full'];
+
 export function setupViewSettings({ settings, saveSettings, robots, viewer, onViewAxes, onMarkerScale, onPartColors, onSoftLimits }) {
   const toggles = {
     showLinks: 'links',
@@ -61,6 +64,12 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onVi
     saveSettings();
   });
 
+  $('showHoverCard').checked = settings.hoverCard;
+  $('showHoverCard').addEventListener('change', (e) => {
+    settings.hoverCard = e.target.checked;
+    saveSettings();
+  });
+
   viewer.flat = !settings.perspective;
   $('showPerspective').checked = settings.perspective;
   $('showPerspective').addEventListener('change', (e) => {
@@ -109,6 +118,22 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onVi
     settings.display.opacity = Number(opacity.value);
     robots.setDisplay({ opacity: settings.display.opacity });
     showOpacity();
+    saveSettings();
+  });
+
+  const moving = $('movingDetail');
+  const showMoving = () => {
+    const level = MOVING[settings.movingDetail];
+    viewer.movingDetail = level === 'Full' ? Infinity : 75 * 2 ** settings.movingDetail;
+    $('movingOut').textContent = level;
+    moving.setAttribute('aria-valuetext', level);
+  };
+  moving.value = settings.movingDetail;
+  showMoving();
+  moving.addEventListener('input', () => {
+    settings.movingDetail = Number(moving.value);
+    showMoving();
+    viewer.previewMoving();
     saveSettings();
   });
 

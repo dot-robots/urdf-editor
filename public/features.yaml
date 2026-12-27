@@ -91,8 +91,9 @@ shown in 3d:                # the bar under it, and its More menu
   view axes: on
   mesh opacity: on
   marker size: on
+  detail while moving: on   # how simple a slow model gets while it moves
 
-hover card:                 # what you see when you point at the robot
+hover card:                 # beside the pointer on a part, once Details card is switched on under More
   show: on
   hint: on                  # the line at the bottom: what a click or a drag does
   link:

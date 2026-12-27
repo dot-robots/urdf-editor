@@ -93,6 +93,7 @@
 }
 .joint-row + .joint-row { border-top: 1px solid #f0f0f0; }
 .joint-row.hot { background: var(--red-soft); }
+.pointed { background: var(--red-soft) !important; box-shadow: -3px 0 var(--red); } /* pointed at in 3D */
 .joint-row-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .joint-name {
   font-weight: 700; font-size: 13.5px;
@@ -123,6 +124,8 @@
   -moz-appearance: textfield;
 }
 .joint-value::-webkit-inner-spin-button, .joint-value::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.joint-zero { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-2); font-size: 15px; line-height: 1; visibility: hidden; } .joint-zero.away { visibility: visible; }
+.joint-zero:hover { background: var(--red-soft); color: var(--red); }
 .joint-value:hover:not(:disabled) { border-color: var(--line); }
 .joint-value:focus { border-color: var(--black); outline: none; background: var(--white); }
 .joint-unit { flex: none; width: 22px; font-size: 12px; color: var(--ink-3); padding-top: 2px; }
