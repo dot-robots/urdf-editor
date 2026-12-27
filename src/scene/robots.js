@@ -1,4 +1,5 @@
 import { MeshLibrary, RobotView, parseURDF } from '../../vendor/3dview/engine.js';
+import { has } from '../app/features.js';
 
 /**
  * Mark the materials that aren't as in the URDF that was opened: a color someone picked shows on a mesh that has its own.
@@ -103,6 +104,7 @@ export class RobotManager extends EventTarget {
       diskMtime: 0, // of the file as it is
       meshLib: meshLib || new MeshLibrary(),
       remembered: new Map(Object.entries(def.joints || {})), // joint values set with the sliders
+      looks: def.looks || {}, // shapes with an opacity of their own: see model/shapes.js
     };
     this.entries.push(e);
     if (activate || !this.activeId) this.activeId = e.id;
@@ -132,6 +134,7 @@ export class RobotManager extends EventTarget {
   async adopt(e, def) {
     const same = def.text === (e.source === 'inline' ? e.text : undefined) && def.path === (e.path ?? undefined) && def.draft === (e.dirty ? e.text : undefined);
     e.remembered = new Map(Object.entries(def.joints || {}));
+    e.looks = def.looks || {};
     e.name = def.name;
     if (same) {
       this.applyValues(e);
@@ -285,6 +288,7 @@ export class RobotManager extends EventTarget {
   applyValues(e, view = e.view) {
     if (!view) return;
     view.respectLimits = this.settings.respectLimits;
+    if (has('tabs.check') && has('check tab.shapes')) view.setShapeLooks(e.looks); // else they couldn't be brought back
     for (const n of view.values.keys()) view.setValue(n, e.remembered.get(n) ?? 0);
   }
 
@@ -292,7 +296,7 @@ export class RobotManager extends EventTarget {
 
   setDisplay(partial) {
     for (const e of this.entries) e.view?.setDisplay(partial);
-    for (const key of ['opacity', 'heatKeep']) if (key in partial) this.file?.setDisplay({ [key]: partial[key] }); // the rest is about robots
+    for (const key of ['opacity', 'heatKeep', 'heatCells']) if (key in partial) this.file?.setDisplay({ [key]: partial[key] }); // the rest is about robots
   }
 
   setRespectLimits(on) {
@@ -314,6 +318,7 @@ export class RobotManager extends EventTarget {
       files: e.upload?.id ?? e.files ?? undefined,
       urdfPath: e.meshLib.urdfPath || undefined,
       joints: Object.keys(joints).length ? joints : undefined,
+      looks: Object.keys(e.looks).length ? e.looks : undefined,
     };
   }
 }

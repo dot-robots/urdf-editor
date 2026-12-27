@@ -34,7 +34,7 @@ The switch at the top, or `#viewer` and `#editor` in the address. They share wha
   Scrolling over a joint marker (or its frame axes) steps that joint instead of zooming.
 - **Position & limit markers:** arcs for revolute joints, rings for continuous, tracks for
   prismatic. The hovered/dragged joint is drawn on top of the meshes. With **Part colors** on, each joint is half in the
-  color of its parent link and half, where its axis points, in its child's.
+  color of its parent link and half, where its axis points, in its child's. Its card in the **Joints** and **Edit** tabs is split the same way: parent top left, child bottom right.
 - Point at a part in 3D and it's marked in the side panel's open tab. **Details card**, under **More**, shows more about it beside the pointer.
 - **↺** beside a joint that isn't at 0 puts just that one back; **Zero** does it for all of them.
 - **Respect joint limits** checkbox. Out-of-range values turn red.
@@ -45,24 +45,29 @@ The switch at the top, or `#viewer` and `#editor` in the address. They share wha
 **Where things are:** the tools are at the top of the 3D view, one open at a time. What's shown is in the bar under it, the less
 common ones under **More**. **Check** (a tab) finds what's wrong with the robot. **Look from**, under the corner axes, turns the
 camera to a side; **Look at a face** turns it square to the face you click. **Settings** (`U`) has the units, the mouse controls
-(as in FreeCAD, Onshape, Fusion 360 or SolidWorks), dark mode and perspective.
-- **Units** (in **Settings**): shows everything in inches, millimeters, degrees, pounds and so on, in the code too. The code always has the unit after each number.
+(as in FreeCAD, Onshape, Fusion 360 or SolidWorks) and perspective.
+- **Units** (in **Settings**): shows everything in inches, millimeters, degrees, pounds and so on, in the code too. The code has the unit after each number; **Units** above it hides them, and then it's the file as it is.
+  Any number box takes other units and sums, whatever is shown: `3/4 in + 2 mm`, `2 * (45 - 10)`, `60 rpm`, `pi/2 rad`. A number without a unit is in the one shown.
   **This is only what you see: saved and downloaded files are always standard URDF (m, rad, kg, N).**
+  The code takes them too: type `3ft` or `90deg` and it becomes meters or radians when you press Enter or go on. There a number without a unit is in the URDF's own.
   Damping, gains, scales and multipliers aren't converted. **Show the original** over the code puts everything in the file's units, and back.
 - **Connections:** a line from each frame to the frames attached to it, with an arrowhead pointing
   at the child.
+  Click a line to go to the link it belongs to: the one that holds the next joint.
 - **Part colors:** every part gets a temporary color of its own, and so does its `<link>` in the
   code, so you can scroll to a part by its color. The URDF isn't changed.
 
 - **Check collisions:** says which parts overlap, makes them see-through and shows the volume they
   share in red, live as joints move. It checks the visual or the collision shapes. Parts joined
-  together usually overlap at the joint, so they're left out unless you ask for them. For the joint
+  together often overlap at the joint, so they're left out unless you ask for them. For the joint
   you moved, it offers the limit at which the two parts start to touch, with the other joints as they
   are, and writes it in the code when you click it.
 
 **Edit** tab: a form for one part: its joint (type, parent, origin, axis, limits, effort, speed,
 dynamics, safety controller, mimic) and its link (mass, inertia, shapes). It follows what you click in
 3D, in the TF tree or in the code, and writes each change in the URDF.
+The button right of each position and rotation puts a handle on it in the 3D view: drag an arrow or a ring, and one of its
+numbers changes. **Snap to steps** goes by 15°, 45°, 90° or a step you type.
 
 **Materials** tab: every material, its color, opacity, texture and the parts that use it, and the ones
 that are used but not defined. A part's material is chosen in the **Edit** tab. Materials with the same color can be combined into one:
@@ -72,12 +77,26 @@ you see which first, and can leave any of them out.
 changes the file. A color you set in the URDF goes over them, for the whole part. PLY's colors on every corner can't be changed,
 and neither can those of a robot opened by its path. Combining the same colors in a file works for Collada, glTF and GLB.
 
+**Opening one 3D file:** right-click its mesh in the 3D view, click it in the file list, or choose **Look at the 3D file** in the Edit tab.
+
+**Simplifying a 3D file:** open one and choose **Simplify…**. The 3D view shows it with fewer triangles, and holding **Hold to compare** shows
+the original. The slider goes from **Safest** to **Smallest**; at **Looks the same**, where it starts, the difference can hardly be found even up close. It
+goes by the shape, the shading, the colors and the pictures, so flat areas lose the most triangles. Nothing changes until you choose **Use this**, and undo brings the
+original back, also after a reload. Delete hidden triangles first if it has them. It works for STL, Collada and OBJ.
+
+**All 3D files at once:** **Optimize all 3D files…** in the **Check** tab does both of these for every STL, Collada and OBJ file the robot uses. The whole
+robot then shows the result, with a list of the files: untick what should stay, hold to compare, and choose **Use these**. One undo brings them all back.
+Hidden means hidden inside its own part, not behind another one, as joints move. Looking for those takes a while without a graphics card.
+
 **Deleting hidden triangles:** open a 3D file and choose **Find hidden triangles**. It looks at the part from 400 sides; what can't be
-seen from any of them turns red and the rest faint, or red wires with **Wires** on. Nothing changes until you choose **Delete**, and
+seen from any of them turns red (red wires with **Wires** on). **See through the rest** makes the part faint, so you can see the ones inside. Nothing changes until you choose **Delete**, and
 undo brings it back. The panel then has the file size and the number of triangles beside the original's. The slider adds what can barely be seen, such as through a screw hole. It works for STL, Collada and OBJ.
 
+**File names in the code:** in `<mesh filename="">` and `<texture filename="">` the robot's own files are suggested as you type, written the way
+the URDF does it (`package://…` or relative). `Ctrl+Space` shows all of them.
+
 **Other files:** click one in the list over the code. Meshes you add later are listed there too. Text files can be edited, and a 3D file opens in the 3D view instead of the
-robot: the side panel then has its origin, size, triangles, colors and the parts that use it, and **‹ Robot** or Esc goes back (also from **Look at the 3D file** in the Edit tab). The usual kinds in a ROS package have colored code
+robot: the side panel then has its origin, size, triangles, colors and the parts that use it, and **‹ Robot** or Esc goes back (also from **Look at the 3D file** in the Edit tab). The common kinds in a ROS package have colored code
 (XML, YAML, Python, C++, CMake, JSON, shell, Markdown…). A CSV has a **Table** button. A URDF or xacro
 opens as a robot; **text** beside a xacro edits the xacro itself. Changed files are kept with the robot and are in the download.
 
@@ -101,6 +120,8 @@ Over the 3D view:
 
 **Check** tab:
 
+- **Shapes** shows, hides or fades each visual and collision shape by itself, also with the switches for the whole robot off. Right-click a part
+  to hide it. It's only how the robot looks here: the URDF doesn't change.
 - **Collisions** also marks in red on the joints' sliders where parts would collide, with the other joints as they are; point at
   it to see which.
 - **Masses** colors parts by weight, and points out the ones without a mass or with one that doesn't fit their size (under 50 or
@@ -112,6 +133,7 @@ Over the 3D view:
   triangles, so you can see into a part; **Colored wires** keep the part's colors, or the heat map's. Both are for the whole robot,
   and in a 3D file's panel for just that file. Drag the two lines on the color bar
   to see only the colors between them; **The rest** leaves the others faint.
+  **Resolution** under the heat map makes it finer; the colors keep meaning the same number of triangles per cm².
 - **Performance** shows the frame rate and what's behind it.
 
 **Sliders:** move the pointer onto one and scroll to move it (Shift: fine). One that only passes under the
@@ -247,7 +269,7 @@ the same name under **Settings → Pages → Custom domain** and turn on **Enfor
 | Clear the editor outline | click empty space |
 | Fit the robot in view | **Fit** button or `F` |
 | All shortcuts | **Shortcuts** button or `H` |
-| Dark / light mode | `D`, or in **Settings** |
+| Dark / light mode | `D`, or the moon at the top |
 | Save URDF to disk | **Save** or `Ctrl+S` |
 | Save under another name | **Save as…** or `Ctrl+Shift+S` |
 
@@ -271,7 +293,9 @@ src/
     pages.js, help.js     the two pages, the Shortcuts window
     features.js           what's off in features.yaml (data-feature in index.html)
     csv.js                reading a CSV
-    mesh-faces.js, mesh-faces-worker.js   a 3D file without some of its triangles
+    mesh-faces.js, mesh-faces-worker.js   a 3D file without some of its triangles, or with fewer that look the same
+    ../model/simplify.js, hidden-faces.js, optimize.js   the panels for that: one file, or all of the robot's
+    mesh-simplify.js, mesh-work.js   choosing those (with meshoptimizer), starting the worker
     menus.js, theme.js, view-settings.js, toast.js, tooltip.js, dom.js
   model/
     index.js              the editor, its status and footer, the joints tab, saving

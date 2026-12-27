@@ -1,7 +1,7 @@
 import { MOVABLE_TYPES, jointLimits, softLimits } from '../../vendor/3dview/engine.js';
 import { esc } from '../app/dom.js';
 import { has } from '../app/features.js';
-import { fmtJoint, jointKinds, jointText, unitOf } from './units.js';
+import { fmtJoint, jointKinds, jointText, parsed, unitOf } from './units.js';
 import { pulledTo, resisted } from './resist.js';
 import { behind, rollFade, rolled, spinRate, wrapped } from './roll.js';
 
@@ -60,11 +60,12 @@ function trackColors(j, lo, hi, showSoft) {
 
 export class JointPanel {
   /** onCollisions(joint, hits, x, y): the pointer is where parts collide on its slider; hits is null when it no longer is. */
-  constructor(listEl, countEl, { onInput, onHover, onReveal, onCollisions }) {
+  constructor(listEl, countEl, { onInput, onHover, onReveal, onCollisions, onProblem }) {
     this.listEl = listEl;
     this.countEl = countEl;
     this.onInput = onInput;
     this.onHover = onHover;
+    this.onProblem = onProblem;
     this.onReveal = onReveal;
     this.onCollisions = onCollisions;
     this.collisions = new Map(); // joint name -> [{ a, b, from, to }]: see CollisionCheck in 3dview
@@ -175,6 +176,14 @@ export class JointPanel {
     this.onInput(name, value);
   }
 
+  /** The colors of the two links on each card. colors: Map of link name -> CSS color, or null */
+  showColors(colors) {
+    for (const { joint, row } of this.rows.values()) {
+      row.classList.toggle('two-colors', !!colors);
+      for (const end of ['parent', 'child']) row.style.setProperty(`--${end}`, colors ? colors.get(joint[end]) || '#9a9a9a' : '');
+    }
+  }
+
   build(robot) {
     this.robot = robot;
     this.rows.clear();
@@ -207,7 +216,7 @@ export class JointPanel {
           <span class="joint-type ${j.type}" title="${j.type}">${TYPE_SHORT[j.type] || j.type}</span>
           <span class="warn-badge" title="Outside the joint limits">!</span>
           ${controllable && has('joints tab.zero') ? `<button type="button" class="joint-zero" title="Back to 0" aria-label="Zero ${esc(j.name)}">↺</button>` : ''}
-          <input class="joint-value" type="number" step="any" aria-label="${esc(j.name)} value" />
+          <input class="joint-value" type="text" spellcheck="false" autocomplete="off" aria-label="${esc(j.name)} value" />
           <span class="joint-unit"></span>
         </div>
         ${MOVABLE_TYPES.has(j.type) ? '<input type="range" class="dot-range" step="any" />' : ''}
@@ -248,12 +257,20 @@ export class JointPanel {
       }
       if (controllable) {
         input.addEventListener('change', () => {
-          const v = Number(input.value.replace(',', '.'));
-          if (Number.isFinite(v)) this.onInput(j.name, v * unitOf(jointKinds(j.type).position).size);
-          else this.updateRow(j.name);
+          try {
+            if (input.value.trim()) this.onInput(j.name, parsed(jointKinds(j.type).position, input.value));
+          } catch (err) {
+            this.onProblem(err.message);
+          }
+          this.showValue(j.name);
         });
         input.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') input.blur();
+          if (e.key === 'Enter') return input.blur();
+          const way = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+          if (!way) return;
+          e.preventDefault();
+          this.onInput(j.name, this.robot.getValue(j.name) + way * unitOf(jointKinds(j.type).position).size);
+          this.showValue(j.name);
         });
       }
       row.querySelector('.joint-zero')?.addEventListener('click', () => {
@@ -285,6 +302,13 @@ export class JointPanel {
   /** Refresh every row's value (after drags, zero/random, rebuilds). */
   refresh() {
     for (const name of this.rows.keys()) this.updateRow(name);
+  }
+
+  /** Its value in its box, also while the cursor is there. */
+  showValue(name) {
+    const { joint: j, input } = this.rows.get(name);
+    const v = this.robot.getValue(name);
+    input.value = fmtJoint(j, j.type === 'continuous' ? wrapped(v) : v).text;
   }
 
   updateRow(name, rerange = false) {

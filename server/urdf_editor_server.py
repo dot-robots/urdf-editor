@@ -306,16 +306,38 @@ def case_insensitive(p: Path):
     return p
 
 
-def resolve_asset(urdf: Path, kind: str, rest: str, extra):
-    """kind is 'pkg' (rest = <package>/<path>) or 'abs' (rest = absolute path)."""
-    allowed = []
+def own_folder(urdf: Path):
+    """The robot's package."""
     own = package_root(urdf.parent)
     if own is None:
         # No package.xml: allow the URDF's folder and its parent (urdf/ + meshes/ side by
         # side), but never widen that to the whole home directory or filesystem.
         up = urdf.parent.parent
         own = urdf.parent if is_shared(up) else up
-    allowed.append(own)
+    return own
+
+
+def robot_files(urdf: Path, extra, limit=3000, budget_s=2.0):
+    """The meshes and textures in the robot's package and the ones it uses, to suggest in the code."""
+    t0 = time.monotonic()
+    own = own_folder(urdf)
+    packages = {own.name: own} if (own / "package.xml").is_file() else {}
+    for name in sorted(set(re.findall(r"package://([\w.-]+)/", urdf.read_text("utf-8", "replace")))):
+        base = find_package(name, urdf, extra)
+        if base:
+            packages[name] = base.resolve()
+    files = set()
+    for root in dict.fromkeys([own, *packages.values()]):
+        for dirpath, _, filenames in walk_limited(root, 8):
+            files.update(os.path.join(dirpath, f) for f in filenames if os.path.splitext(f)[1].lower() in ASSET_SUFFIXES)
+            if time.monotonic() - t0 > budget_s or len(files) >= limit:
+                break
+    return {"urdf": str(urdf), "packages": [[n, str(d)] for n, d in packages.items()], "files": sorted(files)[:limit]}
+
+
+def resolve_asset(urdf: Path, kind: str, rest: str, extra):
+    """kind is 'pkg' (rest = <package>/<path>) or 'abs' (rest = absolute path)."""
+    allowed = [own_folder(urdf)]
     allowed.extend(p.resolve() for p in extra if p.exists())
 
     if kind == "pkg":
@@ -487,6 +509,11 @@ class Handler(SimpleHTTPRequestHandler):
                 roots = [Path.home(), *self.config.package_paths()]
                 roots += [Path(p) for p in os.environ.get("ROS_PACKAGE_PATH", "").split(os.pathsep) if p]
                 return self.send_json({"paths": find_urdfs(roots)})
+            if method == "GET" and path == "/api/files":
+                p = urdf_path(self.query().get("path", ""))
+                if not looks_like_urdf(p):
+                    raise ApiError(403, "not a URDF")
+                return self.send_json(robot_files(p, self.config.package_paths()))
             if method == "GET" and path.startswith("/api/asset/"):
                 return self.serve_asset(path)
             raise ApiError(404, f"unknown endpoint {method} {path}")

@@ -1,20 +1,21 @@
 // One 3D file in the 3D view instead of the robot, with the side panel about it: where its origin is, and what's in it.
-import { DEFAULT_DISPLAY, RobotView, loadedColors, parseURDF, robotMeshes } from '../../vendor/3dview/engine.js';
+import { DEFAULT_DISPLAY, MeshLibrary, RobotView, loadedColors, parseURDF, robotMeshes } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
 import { has } from '../app/features.js';
 import { extOf } from '../app/package-files.js';
 import { isViewer, onPage } from '../app/pages.js';
 import { bytes, comparedTo, heatLegend, meshHints } from './debug.js';
 import { setupHiddenFaces } from './hidden-faces.js';
+import { setupSimplify } from './simplify.js';
 import { angleText, lengthText, onUnits } from './units.js';
 
 const KINDS = { stl: 'STL', dae: 'Collada', obj: 'OBJ', gltf: 'glTF', glb: 'glTF, binary', ply: 'PLY', '3mf': '3MF', step: 'STEP', stp: 'STEP', iges: 'IGES', igs: 'IGES', brep: 'BREP', brp: 'BREP' };
 
-/** onCode({ link, kind, index }): show where it's used. onText(path). onShow(filename or null). onReady(): it's drawn. onEdit(path, content): change it */
-export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText, onShow, onReady, onEdit }) {
+/** onCode({ link, kind, index }): show where it's used. onText(path). onShow(filename or null). onReady(): it's drawn. onPreview(on): it's shown simplified, or not any more. onEdit(path, content): change it */
+export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText, onShow, onReady, onEdit, onPreview }) {
   const group = viewer.addGroup('file');
   let wire = 'off';
-  let shown = null; // { filename, use, view, entry, scale, look, framed }
+  let shown = null; // { filename, use, view, entry, scale, look, framed, preview: a MeshLibrary with it simplified, comparing }
   let before = null; // where the camera was
   let noTabs = false;
 
@@ -46,7 +47,8 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
     heatLegend($('meshHeatLegend'), view);
     const [info] = robotMeshes(view);
     const file = opened();
-    if (file && !file.edited) file.originalTriangles ??= info.triangles; // kept with it, to compare with once it's changed
+    const { preview } = shown;
+    if (file && !file.edited && !(preview && view.meshLib === preview)) file.originalTriangles ??= info.triangles; // kept with it, to compare with once it's changed
     const uses = usesOf(filename);
     const box = view.visualBounds();
     const real = ['x', 'y', 'z'].map((k) => [box.min[k], box.max[k]]);
@@ -66,8 +68,8 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
       scaled && ['Scale', scale.join(' · '), 'In the URDF'],
       entry.value.up && ['Up in the file', entry.value.up.toUpperCase(), 'As ROS does, it isn’t turned: what the file calls x, y and z are the part’s x, y and z'],
       ['Kind', KINDS[extOf(filename)] || extOf(filename)],
-      info.bytes && ['File size', bytes(info.bytes) + comparedTo(file?.edited && file.original.size, info.bytes, bytes)],
-      ['Triangles', info.triangles.toLocaleString('en') + comparedTo(file?.edited && file.originalTriangles, info.triangles, (n) => n.toLocaleString('en'))],
+      info.bytes && ['File size', bytes(info.bytes) + comparedTo(file?.edited ? file.original.size : preview && file.file.size, info.bytes, bytes)],
+      ['Triangles', info.triangles.toLocaleString('en') + comparedTo((file?.edited || preview) && file.originalTriangles, info.triangles, (n) => n.toLocaleString('en'))],
       ['Corners', info.corners.toLocaleString('en')],
       info.pieces > 1 && ['Pieces', info.pieces, 'Each is drawn separately'],
       info.textures.length && ['Pictures', info.textures.map((t) => `${t.width} × ${t.height}`).join(', ')],
@@ -89,14 +91,16 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
   /** Draws it, also again when it was changed. */
   function build() {
     hidden.stop();
+    let drawn;
+    shown.drawn = new Promise((resolve) => (drawn = resolve));
     const { filename, view: old } = shown;
-    const { meshLib } = robots.active;
+    const meshLib = (!shown.comparing && shown.preview) || robots.active.meshLib;
     const look = given(shown);
     const { scale, color } = look;
     const name = esc(filename.split('/').pop());
     const { model } = parseURDF(`<robot name="${name}"><link name="${name}"><visual><geometry><mesh filename="${esc(filename)}" scale="${scale.join(' ')}"/></geometry>${color ? `<material name="given"><color rgba="${color.join(' ')}"/></material>` : ''}</visual></link></robot>`);
-    const view = new RobotView(model, meshLib, { display: { ...DEFAULT_DISPLAY, opacity: settings.display.opacity, heatKeep: settings.display.heatKeep, density: $('meshHeat').checked, wire, joints: false, limits: false, names: false, frames: false, connections: false } });
-    Object.assign(shown, { view, scale, look: JSON.stringify(look), entry: meshLib.get(filename) });
+    const view = new RobotView(model, meshLib, { display: { ...DEFAULT_DISPLAY, opacity: settings.display.opacity, heatKeep: settings.display.heatKeep, heatCells: settings.display.heatCells, density: $('meshHeat').checked, wire, joints: false, limits: false, names: false, frames: false, connections: false } });
+    Object.assign(shown, { view, scale, look: JSON.stringify(look), entry: robots.active.meshLib.get(filename) });
     group.add(view.root);
     robots.file = view;
     robots.syncViewer();
@@ -110,6 +114,7 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
       shown.framed = true;
       details();
       onReady();
+      drawn();
     });
   }
 
@@ -120,6 +125,7 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
       noTabs = $('sidePanel').classList.contains('no-features'); // features.yaml has none, but this is asked for
     }
     hidden.stop();
+    simplify.stop();
     shown?.view.dispose();
     shown = { filename, use };
     document.documentElement.dataset.meshOpen = '';
@@ -135,6 +141,7 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
   function close() {
     if (!shown) return;
     hidden.stop();
+    simplify.stop();
     shown.view.dispose();
     shown = robots.file = null;
     robots.syncViewer();
@@ -152,8 +159,9 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
   robots.addEventListener('active', close); // it's the other robot's
   robots.addEventListener('rebuilt', ({ detail: e }) => {
     if (!shown || e !== robots.active) return;
-    if (e.meshLib.get(shown.filename) !== shown.entry || JSON.stringify(given(shown)) !== shown.look) build();
-    else details();
+    if (e.meshLib.get(shown.filename) !== shown.entry || JSON.stringify(given(shown)) !== shown.look) {
+      if (!simplify.stop()) build(); // that draws it too
+    } else details();
   });
   onPage(details);
   onUnits(details);
@@ -164,18 +172,44 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
       b.classList.toggle('active', b.dataset.wire === wire);
       b.setAttribute('aria-pressed', b.dataset.wire === wire);
     }
-    // What's to be deleted is red: the rest is faint then, and without other colors.
+    // What's to be deleted is red: the rest has no other colors then, and is faint if asked for.
     const { on } = hidden;
+    $('hiddenTool').classList.toggle('off', simplify.on); // one at a time
+    $('simplifyTool').classList.toggle('off', hidden.busy);
     hidden.wires = wire !== 'off';
     $('meshHeat').closest('.mesh-heat').classList.toggle('off', on);
-    shown?.view.setDisplay({ wire, density: $('meshHeat').checked && !on, opacity: on ? 0.15 : settings.display.opacity });
+    shown?.view.setDisplay({ wire, density: $('meshHeat').checked && !on, opacity: hidden.clear ? 0.15 : settings.display.opacity });
     heatLegend($('meshHeatLegend'), shown?.view);
   }
+  const simplify = setupSimplify({
+    toast, onEdit, current: () => ({ ms: shown.entry.ms || 0, file: opened() }),
+    onLook() {
+      onPreview(simplify.on);
+      draw(wire);
+    },
+    onPreview(content) {
+      if (!content && !shown.preview) return undefined;
+      if (content) {
+        // With the robot's other files, as it may use an .mtl or pictures.
+        const { files, packages, urdfPath } = robots.active.meshLib;
+        shown.preview = Object.assign(new MeshLibrary(), { files: [...files], packages, urdfPath });
+        const { path } = robots.active.meshLib.fileOf(shown.filename);
+        shown.preview.addFiles([{ path, file: new File([content], path.split('/').pop()) }]);
+      } else shown.preview = null;
+      shown.comparing = false;
+      build();
+      return shown.drawn;
+    },
+    onCompare(on) {
+      shown.comparing = on;
+      build();
+    },
+  });
   const hidden = setupHiddenFaces({ group, toast, onEdit, onLook: () => draw(wire), current: () => ({ view: shown.view, ms: shown.entry.ms || 0, file: opened() }) });
   $('meshWire').addEventListener('click', ({ target }) => target.dataset.wire && draw(target.dataset.wire));
   $('meshHeat').addEventListener('change', (e) => draw(e.target.checked && wire === 'plain' ? 'colors' : wire));
   draw(wire);
-  $('meshClose').addEventListener('click', close);
+  for (const id of ['meshClose', 'meshBack']) $(id).addEventListener('click', close);
   $('meshFacts').addEventListener('click', (e) => {
     const b = e.target.closest('[data-use]');
     if (!b) return;
@@ -188,7 +222,7 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
   });
   /** Which of the files it was opened with, if any. */
   function opened() {
-    const file = shown && shown.view.meshLib.fileOf(shown.filename)?.file;
+    const file = shown && robots.active?.meshLib.fileOf(shown.filename)?.file;
     return file && robots.active?.upload?.entries.find((x) => x.file === file);
   }
   const path = () => opened()?.path;
@@ -198,7 +232,7 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
     close,
     path,
     /** One step back. */
-    escape: () => hidden.stop() || close(),
+    escape: () => hidden.stop() || simplify.stop() || close(),
     /** One of the files it was opened with, by its path there. */
     openPath(path) {
       const { model, meshLib, upload } = robots.active;

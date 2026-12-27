@@ -97,6 +97,11 @@ export class Backend {
     return (await json(await fetch(api('find-urdfs'), { cache: 'no-store' }))).paths;
   }
 
+  /** The meshes and textures in the packages of a URDF. @returns {Promise<{urdf, packages: [[name, folder]], files}>} */
+  async robotFiles(path) {
+    return json(await fetch(api(`files?path=${encodeURIComponent(path)}`), { cache: 'no-store' }));
+  }
+
   /** Mesh URI resolver for a URDF that lives at `urdfPath` on the server. */
   assetResolver(urdfPath) {
     const key = b64url(urdfPath);

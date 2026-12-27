@@ -49,6 +49,7 @@ joints tab:
   filter: on
 
 edit tab:
+  handles: on               # move or turn an origin in the 3D view
   joint: on
   safety controller: on
   mimic: on
@@ -58,12 +59,14 @@ edit tab:
   lift onto the ground: on
 
 check tab:
+  shapes: on                # show, hide or fade each one
   collisions: on
   masses: on
   inertia: on
   3d files: on
   wires: on                 # in 3D files
   triangle heat map: on     # in 3D files
+  simplify: on              # in a 3D file, or all of them at once
   hidden faces: on          # finding and deleting them in a 3D file
   performance: on
 

@@ -3,7 +3,8 @@
 import { MOVABLE_TYPES, boxInertia } from '../../vendor/3dview/engine.js';
 import { esc } from '../app/dom.js';
 import { has } from '../app/features.js';
-import { angleText, jointKinds, lengthText, shown, standard, unitOf } from './units.js';
+import { typingIn } from '../app/typing.js';
+import { angleText, jointKinds, lengthText, numberText, parsed, shown, standard, unitOf } from './units.js';
 
 const TYPES = ['revolute', 'continuous', 'prismatic', 'fixed', 'floating', 'planar'];
 const tidy = (v, digits) => String(+v.toFixed(digits) || 0);
@@ -100,15 +101,30 @@ function sections(model, link, editor, materials) {
   return out.filter((s) => has(`edit tab.${nameOf(s)}`));
 }
 
+const ICONS = {
+  xyz: '<path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2"/>',
+  rpy: '<path d="M13.5 8A5.5 5.5 0 1 1 11.6 3.8M11.8 1.2v2.9H8.9"/>',
+};
+const handleButton = (id, { attr, label }) => {
+  const does = `${attr === 'xyz' ? 'Move' : 'Turn'} it in the 3D view`;
+  return `<button type="button" class="handle-btn" data-handle="${id}" title="${does}" aria-label="${label}: ${does.toLowerCase()}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[attr]}</svg></button>`;
+};
+
 export class ParamsPanel {
-  /** onPick(link), onReveal(path, attr, part): show that place in the code, onAttach(link, parent), onEdit(edits, message): edits as for editor.edit, onMaterial(link, index, name), onHome(joint), onMesh(filename, { link, kind, index }) */
-  constructor(el, partEl, { editor, settings, toast, onPick, onReveal, onAttach, onEdit, onMaterial, onHome, onMesh }) {
+  /** onPick(link), onReveal(path, attr, part): show that place in the code, onAttach(link, parent), onEdit(edits, message): edits as for editor.edit, onMaterial(link, index, name), onHome(joint), onMesh(filename, { link, kind, index }), onHandle(row): a handle in 3D for this origin */
+  constructor(el, partEl, { editor, settings, toast, onPick, onReveal, onAttach, onEdit, onMaterial, onHome, onMesh, onHandle }) {
     Object.assign(this, { el, partEl, editor, settings, toast, onAttach, onEdit, onMaterial });
     this.link = null; // the part it's on, also when all are shown
     this.closed = new Set(); // when all are shown: the parts folded up
     partEl.addEventListener('change', () => onPick(partEl.value));
     el.addEventListener('change', (e) => this.commit(e.target));
     el.addEventListener('click', (e) => e.target.closest('[data-home]') && onHome(e.target.closest('[data-home]').dataset.home));
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-handle]');
+      if (!b) return;
+      this.link = this.linkOf(b);
+      onHandle(this.rows[b.dataset.handle]);
+    });
     el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-mesh]');
       if (b) onMesh(b.dataset.mesh, { link: this.linkOf(b), kind: b.dataset.kind, index: Number(b.dataset.index) });
@@ -174,7 +190,8 @@ export class ParamsPanel {
     this.refresh();
   }
 
-  refresh() {
+  refresh = () => {
+    if (typingIn(this.el, this.refresh)) return;
     const { entry, el, partEl } = this;
     const model = entry?.model;
     if (!model?.links.size) {
@@ -185,16 +202,22 @@ export class ParamsPanel {
     if (!model.links.has(this.link)) this.link = model.roots[0] ?? [...model.links.keys()][0];
     const jointOf = (l) => model.parentJoint.get(l);
     const { editAll } = this.settings;
-    partEl.innerHTML = `<option value="">All parts</option>${[...model.links.keys()].map((l) => `<option value="${esc(l)}">${esc(l)}${jointOf(l) ? ` · ${esc(jointOf(l))}` : ''}</option>`).join('')}`;
+    partEl.innerHTML = `<option value="">All parts</option>${[...model.links.keys()].map((l) => `<option value="${esc(l)}" data-name="${esc(l)}" data-note="${esc(jointOf(l) || '')}" data-color="${esc(this.colors?.get(l) || '')}">${esc(l)}${jointOf(l) ? ` · ${esc(jointOf(l))}` : ''}</option>`).join('')}`;
     partEl.value = editAll ? '' : this.link;
     const colorOf = (l) => this.colors?.get(l) || '';
     partEl.classList.toggle('in-part-color', !editAll && !!colorOf(this.link));
     partEl.style.setProperty('--part', editAll ? '' : colorOf(this.link));
 
+    const jointColors = (child) => {
+      if (!this.colors) return '';
+      const { parent } = model.joints.get(jointOf(child));
+      const [from, to] = [parent, child].map((l) => colorOf(l) || '#9a9a9a');
+      return `class="two-colors" style="--parent: ${from}; --child: ${to}"`;
+    };
     this.rows = [];
     this.sections = [];
     const materials = this.editor.materials();
-    const partHtml = (link) => sections(model, link, this.editor, materials).map((s) => `<section data-section="${this.sections.push(s) - 1}">
+    const partHtml = (link) => sections(model, link, this.editor, materials).map((s) => `<section data-section="${this.sections.push(s) - 1}" ${s.kind === 'joint' ? jointColors(link) : ''}>
       <h4>${s.kind ? `<span>${s.kind}</span> ` : ''}${esc(s.title)}</h4>
       ${s.rows.map((r) => this.rowHtml(r)).join('')}
       ${s.mesh ? `<button type="button" class="btn small" data-mesh="${esc(s.mesh.filename)}" data-kind="${s.mesh.kind}" data-index="${s.mesh.index}" title="What it looks like, its origin, size and more">Look at the 3D file</button>` : ''}
@@ -216,22 +239,39 @@ export class ParamsPanel {
       if (key) el.querySelector(`[data-key="${key}"]`)?.focus();
       else if (head) [...el.children].find((g) => g.dataset.link === head).firstChild.focus();
     }
-    for (const b of el.querySelectorAll('[data-home]')) b.disabled = !!entry.parseError || entry.readOnly;
+    for (const b of el.querySelectorAll('[data-home], [data-handle]')) b.disabled = !!entry.parseError || entry.readOnly;
     for (const field of el.querySelectorAll('[data-key]')) {
       field.value = this.valueOf(field);
       field.disabled = !!entry.parseError || entry.readOnly;
     }
     el.classList.toggle('broken', !!entry.parseError);
+    this.markHandle(this.handled);
+  };
+
+  isRow = (row, other) => !!other && row.attr === other.attr && JSON.stringify(row.path) === JSON.stringify(other.path);
+
+  /** The row that has the handle in 3D ({ path, attr }), or null. */
+  markHandle(row) {
+    this.handled = row;
+    for (const b of this.el.querySelectorAll('[data-handle]')) b.setAttribute('aria-pressed', this.isRow(this.rows[b.dataset.handle], row));
+  }
+
+  /** Numbers that aren't in the code yet: the handle is being dragged. */
+  preview(row, values) {
+    for (const field of this.el.querySelectorAll('[data-key]')) {
+      const { row: its, i } = this.rowOf(field);
+      if (this.isRow(its, row)) field.value = numberText(its.kind, values[i]);
+    }
   }
 
   rowHtml(r) {
     const id = this.rows.push(r) - 1;
     const label = esc(r.label || 'Inertia');
     if (r.select) {
-      return `<label class="param"><span>${label}</span><select data-key="${id}:0">${r.options.map((o) => `<option value="${esc(o)}">${esc(o || r.none || 'no joint')}</option>`).join('')}</select></label>`;
+      return `<label class="param dropdown"><span>${label}</span><select data-key="${id}:0">${r.options.map((o) => `<option value="${esc(o)}"${r.select === 'parent' ? ` data-color="${esc(this.colors?.get(o) || '')}"` : ''}>${esc(o || r.none || 'no joint')}</option>`).join('')}</select></label>`;
     }
     const names = r.names || r.attrs;
-    return `<div class="param"><span>${esc(r.label)}</span>${names.map((n, i) => `<input type="text" ${r.text ? '' : 'inputmode="decimal"'} spellcheck="false" autocomplete="off" data-key="${id}:${i}" title="${n}" aria-label="${label} ${n}" placeholder="${r.placeholder ?? (names.length > 1 && r.attrs ? n.replace(/^soft_|_limit$/g, '') : r.text ? '' : '–')}" />`).join('')}<i>${unitOf(r.kind).name}</i></div>`;
+    return `<div class="param"><span>${esc(r.label)}</span>${names.map((n, i) => `<input type="text" spellcheck="false" autocomplete="off" data-key="${id}:${i}" title="${n}" aria-label="${label} ${n}" placeholder="${r.placeholder ?? (names.length > 1 && r.attrs ? n.replace(/^soft_|_limit$/g, '') : r.text ? '' : '–')}" />`).join('')}<i>${unitOf(r.kind).name}</i>${r.path.at(-1).tag === 'origin' && has('edit tab.handles') ? handleButton(id, r) : ''}</div>`;
   }
 
   /** The row and which of its numbers a field is for. */
@@ -247,11 +287,17 @@ export class ParamsPanel {
     return row.attr === 'scale' && Number(parts[0]) ? [parts[0], parts[0], parts[0]] : row.defaults.map(String);
   }
 
-  valueOf(field) {
+  /** Its number as written in the code. */
+  rawOf(field) {
     const { row, i } = this.rowOf(field);
+    return row.attr ? this.parts(row)[i] : this.editor.attributes(row.path)?.[row.attrs[i]] ?? '';
+  }
+
+  valueOf(field) {
+    const { row } = this.rowOf(field);
     if (row.select) return row.value;
-    const raw = row.attr ? this.parts(row)[i] : this.editor.attributes(row.path)?.[row.attrs[i]] ?? '';
-    return row.kind ? shown(row.kind, raw) : raw;
+    const raw = this.rawOf(field);
+    return row.kind ? numberText(row.kind, raw) : raw; // with the decimals that were chosen
   }
 
   commit(field) {
@@ -268,15 +314,24 @@ export class ParamsPanel {
 
     let value = text;
     if (!row.text && text) {
-      const n = Number(text.replace(',', '.'));
-      const problem = !Number.isFinite(n) ? `"${text}" isn't a number.` : n < row.min ? "This can't be below 0." : n <= row.above ? 'This has to be above 0.' : '';
+      let problem = '';
+      try {
+        const n = parsed(row.kind, text);
+        problem = n < row.min ? "This can't be below 0." : n <= row.above ? 'This has to be above 0.' : '';
+        value = standard(row.kind, text);
+      } catch (err) {
+        problem = err.message;
+      }
       if (problem) {
         this.refresh();
         return this.toast(problem, true);
       }
-      value = row.kind ? standard(row.kind, n) : String(n);
     }
-    if (!text && (row.attr || row.required)) return this.refresh(); // can't be left out
+    if (!text && (row.attr || row.required)) {
+      this.refresh();
+      return this.toast("This can't be empty, so it's back to what it was.", true);
+    }
+    if (value === this.rawOf(field)) return this.refresh(); // a sum that comes to what it was
     if (row.newMass) return this.setMass(this.link, Number(value));
     if (row.attr) {
       const parts = this.parts(row);

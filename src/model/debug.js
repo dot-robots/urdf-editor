@@ -41,7 +41,7 @@ export function heatLegend(el, view) {
   scale.style.setProperty('--from', `${from * 100}%`);
   scale.style.setProperty('--to', `${to * 100}%`);
   const texts = { from: `${at(from)} per cm²`, to: `${at(to)} per cm²`, rest: rest ? `${Math.round(rest * 100)}%` : 'hidden' };
-  for (const input of el.querySelectorAll('input')) {
+  for (const input of el.querySelectorAll('[data-keep]')) {
     const { keep } = input.dataset;
     input.value = view.display.heatKeep[keep];
     input.setAttribute('aria-valuetext', texts[keep]);
@@ -52,19 +52,32 @@ export function heatLegend(el, view) {
   others.classList.toggle('off', !from && to === 1);
   others.querySelector('input').disabled = !from && to === 1;
   others.querySelector('output').textContent = texts.rest;
+  const fine = sliders.querySelector('[data-cells]');
+  const { heatCells } = view.display;
+  fine.value = heatCells;
+  fine.nextElementSibling.textContent = heat.cells < heatCells ? `${Math.round(heat.cells)}, the most here` : heatCells;
 }
 
 /** Both legends have the same sliders: one for the robot, one for a 3D file. */
-function setupHeat({ viewer, robots, settings }) {
+function setupHeat({ viewer, robots, settings, saveSettings }) {
   const { display } = settings;
   display.heatKeep = { from: 0, to: 1, rest: 0 }; // all of it at every start: nothing is missing without a reason
   const legends = [[$('heatLegend'), () => robots.active?.view], [$('meshHeatLegend'), () => robots.file]];
   for (const [el] of legends) {
     const range = (key, name) => `<input type="range" data-keep="${key}" min="0" max="1" step="0.005" aria-label="${name}" title="${name}" />`;
     el.innerHTML = `<div class="heat-scale"><i style="background: linear-gradient(to right, ${HEAT_COLORS.join(', ')})"></i>${range('from', 'Hide what has fewer triangles')}${range('to', 'Hide what has more triangles')}</div>
-      <div><div class="heat-ends"></div><label><span>The rest</span><input type="range" class="dot-range" data-keep="rest" min="0" max="1" step="0.01" /><output></output></label></div>
+      <div><div class="heat-ends"></div><label><span>The rest</span><input type="range" class="dot-range" data-keep="rest" min="0" max="1" step="0.01" /><output></output></label>
+        <label title="How many squares the map has along the longest side. More shows smaller details, and takes longer"><span>Resolution</span><input type="range" class="dot-range" data-cells min="64" max="384" step="32" /><output></output></label></div>
       <p>Not in plain wires: choose colored ones to see it.</p>`;
+    el.addEventListener('change', ({ target }) => { // once it's let go: it's counted again
+      if (!('cells' in target.dataset)) return;
+      display.heatCells = Number(target.value);
+      robots.setDisplay({ heatCells: display.heatCells });
+      saveSettings();
+      for (const [legend, view] of legends) heatLegend(legend, view());
+    });
     el.addEventListener('input', ({ target }) => {
+      if ('cells' in target.dataset) return void (target.nextElementSibling.textContent = target.value);
       const keep = { ...display.heatKeep, [target.dataset.keep]: Number(target.value) };
       if (keep.from > keep.to) keep.from = keep.to = Number(target.value); // one pushes the other along
       display.heatKeep = keep;
@@ -78,7 +91,7 @@ function setupHeat({ viewer, robots, settings }) {
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
 export function setupDebug({ viewer, robots, settings, saveSettings, onMesh }) {
-  setupHeat({ viewer, robots, settings });
+  setupHeat({ viewer, robots, settings, saveSettings });
   // ---- mesh files ----
   function renderMeshes() {
     const on = settings.meshInfo;

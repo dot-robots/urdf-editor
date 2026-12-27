@@ -12,6 +12,7 @@ export function setupUnits({ settings, saveSettings }) {
     for (const [id, key] of Object.entries(FIELDS)) $(id).value = units[key];
     $('unitCode').checked = units.code;
     $('unitDecimals').value = units.decimals;
+    $('unitsInCode').checked = units.inCode;
     for (const b of $('unitPresets').children) {
       const on = Object.entries(PRESETS[b.dataset.preset]).every(([k, v]) => units[k] === v);
       b.classList.toggle('active', on);
@@ -19,7 +20,7 @@ export function setupUnits({ settings, saveSettings }) {
     }
     const other = Object.entries(FIELDS).filter(([, key]) => unitOf(key === 'force' ? 'torque' : key).size !== 1);
     const list = (u) => Object.entries(FIELDS).map(([id, key]) => [...$(id).options].find((o) => o.value === u[key]).text).join(', ');
-    $('unitsBanner').hidden = !before && (!units.code || !other.length);
+    $('unitsBanner').hidden = !before && (!units.code || !units.inCode || !other.length);
     $('unitsBanner').classList.toggle('original', !!before);
     $('unitsShown').textContent = before ? 'Everything is in the original units now: m, rad, kg.' : `Shown in ${other.map(([id]) => $(id).selectedOptions[0].text).join(', ')}.`;
     $('unitsNote').hidden = !!before;
@@ -33,19 +34,19 @@ export function setupUnits({ settings, saveSettings }) {
   // Choosing a unit is for the code too, until that's switched off.
   for (const [id, key] of Object.entries(FIELDS)) $(id).addEventListener('change', (e) => setUnits({ [key]: e.target.value, code: true }));
   $('unitCode').addEventListener('change', (e) => setUnits({ code: e.target.checked }));
-  $('unitDecimals').addEventListener('change', (e) => {
-    switching = true; // these aren't other units
-    setUnits({ decimals: e.target.value });
-    switching = false;
-  });
   let switching = false;
+  const setAside = (partial) => { // these aren't other units
+    switching = true;
+    setUnits(partial);
+    switching = false;
+  };
+  $('unitDecimals').addEventListener('change', (e) => setAside({ decimals: e.target.value }));
+  $('unitsInCode').addEventListener('change', (e) => setAside({ inCode: e.target.checked }));
   $('unitsOff').addEventListener('click', () => {
     const next = before || PRESETS.urdf;
-    before = before ? null : { ...units, decimals: undefined };
-    if (before) delete before.decimals;
-    switching = true;
-    setUnits(next);
-    switching = false;
+    before = before ? null : { ...units };
+    for (const key of ['decimals', 'inCode']) delete before?.[key];
+    setAside(next);
   });
   onUnits(() => {
     if (!switching) before = null; // others were chosen

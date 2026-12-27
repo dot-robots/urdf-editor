@@ -17,55 +17,84 @@ export function asText(data) {
   }
 }
 
+/** The mesh files a robot uses, as in its URDF, each once. */
+export const meshNames = (model) => [...new Set([...(model?.links.values() || [])].flatMap((l) => [...l.visuals, ...l.collisions]).map((s) => s.geometry).filter((g) => g?.type === 'mesh').map((g) => g.filename))];
+
+/** What can be undone after a reload: a file goes back to the original, which is kept with it. Those changed together go together. */
+export function stepsAfterReload(entries, at) {
+  const steps = new Map();
+  for (const x of entries) {
+    if (!x.edited || !x.original) continue;
+    const key = x.step?.now ?? x;
+    if (!steps.has(key)) steps.set(key, { files: [], code: x.step?.code ?? at.code, poses: at.poses, now: x.step?.now ?? 0 });
+    steps.get(key).files.push({ path: x.path, before: x.original, after: x.file });
+  }
+  return [...steps.values()].sort((a, b) => a.now - b.now);
+}
+
 /** onChange(upload, path): a file was changed */
 export function setupPackageFiles({ robots, onChange }) {
   let keeping = null;
   const find = (upload, path) => upload.entries.find((x) => x.path === path);
 
-  /** content: text, bytes, or a File to put back. Resolves when it's drawn. */
-  async function replace(upload, path, content) {
-    const entry = find(upload, path);
-    entry.original ??= entry.file;
-    entry.file = content instanceof File ? content : new File([content], path.split('/').pop());
-    entry.edited = entry.file !== entry.original;
+  /** changes: [{ path, content: text, bytes, or a File to put back }]. Resolves when they're drawn. */
+  async function replaceAll(upload, changes) {
+    robots.emit('files');
+    const entries = changes.map(({ path, content }) => {
+      const entry = find(upload, path);
+      entry.original ??= entry.file;
+      entry.file = content instanceof File ? content : new File([content], path.split('/').pop());
+      entry.edited = entry.file !== entry.original;
+      return entry;
+    });
     clearTimeout(keeping);
     keeping = setTimeout(() => keepUpload(upload).then(() => robots.emit('list')), 300);
     const using = robots.entries.filter((e) => e.upload === upload);
-    for (const e of using) e.meshLib.addFiles([entry]);
-    onChange(upload, path);
+    for (const e of using) e.meshLib.addFiles(entries);
+    for (const { path } of changes) onChange(upload, path);
     robots.emit('list');
-    if (!isMesh(path) && !DRAWN.test(extOf(path))) return;
+    if (!changes.some(({ path }) => isMesh(path) || DRAWN.test(extOf(path)))) return;
     for (const e of using) {
       // Loaded first, so the part doesn't disappear for a moment.
-      const names = [...(e.model?.links.values() || [])].flatMap((l) => [...l.visuals, ...l.collisions]).map((s) => s.geometry).filter((g) => g?.type === 'mesh').map((g) => g.filename);
-      await Promise.all([...new Set(names)].map((n) => e.meshLib.get(n).promise));
+      await Promise.all(meshNames(e.model).map((n) => e.meshLib.get(n).promise));
       if (robots.entries.includes(e)) robots.rebuild(e);
     }
   }
+  const replace = (upload, path, content) => replaceAll(upload, [{ path, content }]);
 
   // ---- undo, in one line with the code's and the joints' ----
-  // A step fits where it was done: with as many steps of the others before it.
-  const listOf = (e, what) => (e.fileSteps ??= { undo: [], redo: [] })[what];
-  /** Change a file as a step to undo. at: { code, poses }, how many steps of those there are now */
-  function edit(e, path, content, at) {
-    const before = find(e.upload, path).file;
-    const drawn = replace(e.upload, path, content);
-    listOf(e, 'undo').push({ path, before, after: find(e.upload, path).file, ...at });
+  // A step is { files: [{ path, before, after }], code, poses }. It fits where it was done: with as many steps of the others before it.
+  function listOf(e, what, at) {
+    e.fileSteps ??= { undo: stepsAfterReload(e.upload.entries.filter((x) => isMesh(x.path) || DRAWN.test(extOf(x.path))), at), redo: [] };
+    return e.fileSteps[what];
+  }
+  /** Change files as one step to undo. changes: as for replaceAll. at: { code, poses }, how many steps of those there are now */
+  function edit(e, changes, at) {
+    const list = listOf(e, 'undo', at);
+    const entries = changes.map(({ path }) => find(e.upload, path));
+    const before = entries.map((x) => x.file);
+    const now = Date.now();
+    for (const x of entries) x.step = { code: at.code, now }; // for after a reload
+    const drawn = replaceAll(e.upload, changes);
+    list.push({ files: entries.map((x, i) => ({ path: x.path, before: before[i], after: x.file })), ...at });
     e.fileSteps.redo = [];
     return drawn;
   }
   function next(e, what, at) {
     if (!e?.upload) return null;
-    const list = listOf(e, what);
+    const list = listOf(e, what, at);
     // Changed since in another way, such as as text: that has its own undo.
-    while (list.length && find(e.upload, list.at(-1).path)?.file !== list.at(-1)[what === 'undo' ? 'after' : 'before']) list.pop();
+    const fits = (f) => find(e.upload, f.path)?.file === f[what === 'undo' ? 'after' : 'before'];
+    while (list.length && !list.at(-1).files.some(fits)) list.pop();
     const top = list.at(-1);
-    return top && (what === 'undo' ? at.code <= top.code && at.poses <= top.poses : at.code >= top.code && at.poses >= top.poses) ? top : null;
+    if (!top) return null;
+    top.files = top.files.filter(fits);
+    return (what === 'undo' ? at.code <= top.code && at.poses <= top.poses : at.code >= top.code && at.poses >= top.poses) ? top : null;
   }
   function take(e, what, at) {
-    const top = listOf(e, what).pop();
-    listOf(e, what === 'undo' ? 'redo' : 'undo').push({ ...top, ...at });
-    return replace(e.upload, top.path, top[what === 'undo' ? 'before' : 'after']);
+    const top = listOf(e, what, at).pop();
+    listOf(e, what === 'undo' ? 'redo' : 'undo', at).push({ ...top, ...at });
+    return replaceAll(e.upload, top.files.map((f) => ({ path: f.path, content: f[what === 'undo' ? 'before' : 'after'] })));
   }
   return { find, replace, edit, next, take };
 }

@@ -84,6 +84,12 @@ with tempfile.TemporaryDirectory() as tmp:
         assert asset("pkg/gripper/m.stl") == 404
         (ws / "gripper").mkdir(); (ws / "gripper" / "package.xml").write_text("<package/>"); (ws / "gripper" / "m.stl").write_bytes(b"solid")
         assert asset("pkg/gripper/m.stl") == 200  # found once it's there
+        def files(): return ask("GET", f"/api/files?path={urllib.parse.quote(str(arm))}")[1]
+        (ws / "arm" / "a.dae").write_bytes(b"x"); (ws / "arm" / "notes.txt").write_bytes(b"x")
+        assert files() == {"urdf": str(arm), "packages": [["arm", str(ws / "arm")]], "files": [str(ws / "arm" / "a.dae")]}
+        arm.write_text("<robot name='arm'><mesh filename='package://gripper/m.stl'/></robot>")
+        assert str(ws / "gripper" / "m.stl") in files()["files"]
+        assert ask("GET", f"/api/files?path={urllib.parse.quote(str(home / 'private.png'))}")[0] == 400
 
         # After a restart the robots are there, and a damaged list is kept
         kept = home / ".config" / "dot_urdf_editor" / "config.json"

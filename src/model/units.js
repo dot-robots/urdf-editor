@@ -1,12 +1,14 @@
 // The units things are shown in. The URDF itself always stays in the standard ones (m, rad, kg, N·m), and so does
 // everything the editor works with: only what's on the screen, and what's typed there, goes through here.
 
+import { evaluate } from './expression.js';
+
 const LENGTH = { m: [1, 4], cm: [0.01, 2], mm: [0.001, 1], in: [0.0254, 3], ft: [0.3048, 4] }; // in meters, and digits to show
 const MASS = { kg: 1, g: 0.001, lb: 0.45359237, oz: 0.028349523125 };
 const FORCE = { Nm: [1, 'N·m', 1, 'N'], kgfcm: [0.0980665, 'kgf·cm', 9.80665, 'kgf'], lbfin: [0.1129848290276167, 'lbf·in', 4.4482216152605, 'lbf'] };
 
-/** auto: m, but mm for measurements; kg, but g for light parts. code: also in the code. */
-export const DEFAULT_UNITS = { length: 'auto', angle: 'deg', mass: 'auto', force: 'Nm', code: false, decimals: 'auto' };
+/** auto: m, but mm for measurements; kg, but g for light parts. code: also in the code. inCode: units are shown there at all. */
+export const DEFAULT_UNITS = { length: 'auto', angle: 'deg', mass: 'auto', force: 'Nm', code: false, inCode: true, decimals: 'auto' };
 export const PRESETS = {
   default: { length: 'auto', angle: 'deg', mass: 'auto', force: 'Nm', code: false },
   mm: { length: 'mm', angle: 'deg', mass: 'g', force: 'Nm', code: true },
@@ -73,15 +75,25 @@ export function shown(kind, raw) {
   return String(kind !== 'inertia' && Math.abs(v) < 1e-9 ? 0 : +v.toPrecision(6));
 }
 
-/** A number in the unit it's shown in, as text for the URDF. */
-export const standard = (kind, value) => String(+(value * unitOf(kind).size).toPrecision(9));
+/** What was typed in a box for one number, in the URDF's units. It can be a sum, with units. Throws an Error that says what's wrong with it. */
+export const parsed = (kind, typed) => evaluate(typed, kind, unitOf(kind).size)[0].value;
+/** The same, as text for the URDF. A plain number without a unit stays as it was typed. */
+export const standard = (kind, typed) => (kind || !isNumber(typed) ? String(+parsed(kind, typed).toPrecision(9)) : String(Number(typed)));
+
+/** Numbers with units, or sums, typed in the code itself, as text for the URDF. One without a unit is in the URDF's. Throws like `parsed`. */
+export const fromUnits = (kind, typed, several) => evaluate(typed, kind, 1, several).map(({ value }) => String(+value.toPrecision(9))).join(' ');
 
 /** The numbers someone typed over `raw` (as in the URDF), for the URDF. The ones they left as they were stay exactly so. null: that's not it. */
 export function retyped(kind, raw, typed) {
-  const now = typed.trim().split(/[\s,;]+/).filter(Boolean);
   const was = raw.trim().split(/\s+/).filter(Boolean);
-  if (!now.length || (was.length && now.length !== was.length) || !now.every(isNumber)) return null;
-  return now.map((text, i) => (was[i] !== undefined && text === shown(kind, was[i]) ? was[i] : standard(kind, Number(text)))).join(' ');
+  let now;
+  try {
+    now = evaluate(typed, kind, unitOf(kind).size, was.length !== 1);
+  } catch {
+    return null;
+  }
+  if (was.length && now.length !== was.length) return null;
+  return now.map(({ text, value }, i) => (was[i] !== undefined && text === shown(kind, was[i]) ? was[i] : String(+value.toPrecision(9)))).join(' ');
 }
 
 const withUnit = (text, name) => `${text}${name === '°' ? '' : ' '}${name}`;
@@ -129,9 +141,12 @@ export function massText(kg, digits = 8) {
 }
 /** What was typed, in kg, or null if it isn't a mass above 0. Without a unit it's in the one that was there (`before`), or else the one that's shown. */
 export function parseMass(text, before = '') {
-  const m = text.trim().replace(',', '.').match(/^(\d*\.?\d+(?:e[+-]?\d+)?|\d+\.)\s*(?:(kg|g|lb|oz)s?)?$/i);
-  if (!m || !(Number(m[1]) > 0)) return null;
-  return +(Number(m[1]) * MASS[m[2]?.toLowerCase() || before.match(/[a-z]+$/)?.[0] || mass()]).toPrecision(8);
+  try {
+    const [{ value }] = evaluate(text, 'mass', MASS[before.match(/[a-z]+$/)?.[0] || mass()]);
+    return value > 0 ? +value.toPrecision(8) : null;
+  } catch {
+    return null;
+  }
 }
 
 // ---- in the code ----

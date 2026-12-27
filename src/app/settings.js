@@ -22,6 +22,7 @@ const DEFAULTS = {
   resistSoft: true, // sliders resist past the soft limits
   manual: true,
   collisions: { enabled: false, shapes: 'visual', joined: false }, // see CollisionCheck in 3dview
+  snap: { on: false, move: 0.01, turn: Math.PI / 2 }, // the steps of the handle for an origin (model/handle.js): meters, radians
   csvTable: false, // a CSV opens as a table
   picks: { measure: 'any', align: 'face', face: 'face' }, // what a click picks with each tool: PICK_MODES in 3dview
   units: DEFAULT_UNITS, // what things are shown in (model/units.js)

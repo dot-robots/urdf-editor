@@ -21,7 +21,9 @@ function groups({ nav, manual }) {
       ...nav.hint.map(([key, does]) => [key, does.replace(/^to /, '')]),
       ...(manual ? [['Drag the robot', 'Move a joint'], ['Scroll on a joint', 'Move it in steps, Shift for smaller ones'], ['Alt drag', 'Turn the view, also from on the robot']] : [['Hover', 'Show info']]),
       ['Click', viewer ? 'Select a part' : 'Go to its code'],
+      ['Right-click a part', 'Hide that shape, or open just its 3D file'],
     ]],
+    ['Number boxes', [['3/4 in + 2 mm', 'Units and sums work in all of them. A number without a unit is in the one that’s shown'], ['2 * (45 - 10)', 'With + − * / ^ ( ) and pi'], ['3ft', 'In the code too: Enter, or going on, makes it standard URDF']]],
     ['Joint sliders', [['Scroll', 'Move it, after moving the mouse onto it. Shift for smaller steps'], ['← →', 'Move the slider that was clicked last']]],
   ];
 }

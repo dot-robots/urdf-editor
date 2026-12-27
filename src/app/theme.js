@@ -16,7 +16,8 @@ export function setupTheme({ onChange }) {
   let dark = savedDark();
   const apply = () => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    $('darkMode').checked = dark;
+    $('themeBtn').title = dark ? 'Light mode (D)' : 'Dark mode (D)';
+    $('themeBtn').setAttribute('aria-pressed', dark);
     onChange(dark);
   };
   const show = (value) => {
@@ -33,7 +34,7 @@ export function setupTheme({ onChange }) {
     show(value);
   };
   const toggle = () => pick(!dark);
-  $('darkMode').addEventListener('change', toggle);
+  $('themeBtn').addEventListener('click', toggle);
   addEventListener('storage', () => show(savedDark())); // changed in another tab
   addEventListener('pageshow', (e) => e.persisted && show(savedDark())); // changed on another page, then Back
   return { apply, toggle, set: (theme) => show(theme === 'dark') };

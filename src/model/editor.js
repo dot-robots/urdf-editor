@@ -2,11 +2,11 @@ import { EditorView, basicSetup } from 'codemirror';
 import { keymap, Decoration } from '@codemirror/view';
 import { EditorState, StateEffect, StateField, Compartment } from '@codemirror/state';
 import { historyField, indentWithTab, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
-import { xml } from '@codemirror/lang-xml';
+import { xml, xmlLanguage } from '@codemirror/lang-xml';
 import { HighlightStyle, syntaxHighlighting, indentUnit, syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import { lintGutter, setDiagnostics, openLintPanel } from '@codemirror/lint';
 import { tags as t } from '@lezer/highlight';
-import { redrawFields, unitFields } from './unit-fields.js';
+import { redrawFields, settleUnits, unitFields } from './unit-fields.js';
 
 // URDF schema for tag/attribute autocompletion.
 const originEl = { name: 'origin', attributes: ['xyz', 'rpy'] };
@@ -327,11 +327,36 @@ function attributeChange(state, el, name, value) {
 
 const sameTarget = (a, b) => (!a && !b) || (a && b && a.kind === b.kind && a.name === b.name && a.link === b.link && a.index === b.index);
 
+/** Suggests files in <mesh filename=""> and <texture filename="">. names(tag, typed) gives them, as they'd be written. */
+const suggestFiles = (names) => xmlLanguage.data.of({ async autocomplete(context) {
+  const { state, pos } = context;
+  const node = syntaxTree(state).resolveInner(pos, -1);
+  if (node.name !== 'AttributeValue' || node.parent.name !== 'Attribute' || node.from === pos) return null;
+  const quoted = state.sliceDoc(node.from, node.to);
+  const closed = /^(["'])[^"'<>\n]*\1$/.test(quoted);
+  if ((closed && pos === node.to) || !/^filename\s*=/.test(state.sliceDoc(node.parent.from, node.from))) return null;
+  const tag = elementInfo(state, node.parent.parent.parent)?.tag;
+  if (tag !== 'mesh' && tag !== 'texture') return null;
+  const from = node.from + 1;
+  const to = closed ? node.to - 1 : pos;
+  const whole = state.sliceDoc(from, to);
+  let list = await names(tag, state.sliceDoc(from, pos));
+  if (list.length <= 1 && (!list.length || list[0] === whole)) { // it's there already: the others, if asked for
+    if (!context.explicit) return null;
+    list = await names(tag, '');
+  }
+  const options = list.map((name) => {
+    const at = name.lastIndexOf('/') + 1;
+    return { label: name.slice(at), detail: name.slice(0, at), apply: name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;') };
+  });
+  return { from, to, options, filter: false };
+} });
+
 /**
  * The URDF editor. One EditorView; each robot keeps its own EditorState (so undo history
  * survives switching between robots) created with `createState`.
  */
-export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, onProblem = () => {}, dark = false }) {
+export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, onProblem = () => {}, fileNames = () => [], dark = false }) {
   let flashTimer = null;
   let cursorTimer = null;
   let silent = false; // swapping documents shouldn't count as an edit
@@ -360,6 +385,7 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
     keymap.of([indentWithTab]),
     indentUnit.of('  '),
     xml({ elements: URDF_ELEMENTS }),
+    suggestFiles(fileNames),
     theme.of(themeFor(isDark)),
     readOnly.of([]),
     lintGutter(),
@@ -396,7 +422,7 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
   const change = (changes) => view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: 'input' });
 
   view.dom.addEventListener('unit-change', (e) => change([e.detail]));
-  view.dom.addEventListener('unit-problem', (e) => onProblem(`"${e.detail}" doesn't fit there. It has to be as many numbers as there were.`));
+  view.dom.addEventListener('unit-problem', (e) => onProblem(e.detail));
 
   /** Scroll to a line and light it up for a moment. */
   const flashLine = (pos, selection) => {
@@ -411,6 +437,8 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
     restoreState,
     saveState,
     getText: () => view.state.doc.toString(),
+    /** A "3ft" that's still being typed becomes a number too. */
+    settle: () => settleUnits(view),
     /** Swap in another robot's document (keeps its undo history). */
     setState(state, { readOnly: ro = false } = {}) {
       silent = true;

@@ -17,6 +17,7 @@ import { Backend, EMPTY_CONFIG } from './app/backend.js';
 import { Tooltip, describe } from './app/tooltip.js';
 import { toast } from './app/toast.js';
 import { setupMenus } from './app/menus.js';
+import { setupDropdowns } from './app/dropdown.js';
 import { isViewer, onPage, setupPages } from './app/pages.js';
 import { setupTheme } from './app/theme.js';
 import { setupSliderWheel } from './app/wheel.js';
@@ -234,6 +235,7 @@ async function boot() {
   const adding = setupAddRobots({ robots, viewer, backend, toast, onAdded: () => model.updateEditorChrome(), files: model.files });
   app.keeping = setupKeeping({ backend, robots, toast, restore: adding.restore, flush: model.flush });
   setupMenus();
+  setupDropdowns(document.querySelector('[data-page="edit"]'));
   setupSliderWheel();
   setupViewSettings({ settings, saveSettings, robots, viewer, onViewAxes: () => model.tools.placeLook(), onMarkerScale: () => model.applyEditorTarget(), onPartColors: () => {
     model.showParts();

@@ -2,27 +2,13 @@
 import { BARELY, HiddenFaces } from '../../vendor/3dview/engine.js';
 import { $ } from '../app/dom.js';
 import { canCut, triangleKey } from '../app/mesh-faces.js';
+import { changeMesh, moveBar } from '../app/mesh-work.js';
 import { extOf } from '../app/package-files.js';
 import { bytes } from './debug.js';
 
-/** Cut in a worker. signal: stops it. */
-function cut(ext, data, keys, { onProgress, signal }) {
-  const worker = new Worker(new URL('../app/mesh-faces-worker.js', import.meta.url), { type: 'module' });
-  return new Promise((resolve, reject) => {
-    worker.onmessage = ({ data: { progress, out, error } }) => {
-      if (out) resolve(out);
-      else if (error) reject(new Error(error));
-      else onProgress(progress);
-    };
-    worker.onerror = () => reject(new Error('there may not be enough memory for this file'));
-    signal.addEventListener('abort', () => reject(signal.reason));
-    worker.postMessage({ ext, data, keys }, [data.buffer]);
-  }).finally(() => worker.terminate());
-}
-
 /**
- * current(): { view, ms: how long it took to load, file: { path, file } or null } of the 3D file that's open. onLook(): it starts or ends, so draw the part
- * faint or not. onEdit(path, content): change the file, resolves when it's drawn.
+ * current(): { view, ms: how long it took to load, file: { path, file } or null } of the 3D file that's open. onLook(): it starts or ends, or `clear` changes: draw the
+ * part faint or not. onEdit(path, content): change the file, resolves when it's drawn.
  */
 export function setupHiddenFaces({ group, toast, current, onLook, onEdit }) {
   let faces = null; // what was found
@@ -31,13 +17,7 @@ export function setupHiddenFaces({ group, toast, current, onLook, onEdit }) {
   $('hiddenBarely').max = BARELY * 100;
   const number = (n) => n.toLocaleString('en');
 
-  /** ms: how long it may take to get there. The browser moves the bar by itself, also while the page is busy. */
-  function progress(value, ms = 200) {
-    const bar = $('hiddenProgress');
-    bar.setAttribute('aria-valuenow', Math.round(value * 100));
-    bar.firstElementChild.style.transition = value ? `transform ${ms}ms ${ms > 1000 ? 'cubic-bezier(0.2, 0.6, 0.4, 1)' : 'linear'}` : 'none';
-    bar.firstElementChild.style.transform = `scaleX(${value})`;
-  }
+  const progress = (value, ms) => moveBar($('hiddenProgress'), value, ms);
 
   function render(busy = null) {
     $('hiddenFind').hidden = !!busy || !!faces;
@@ -53,7 +33,7 @@ export function setupHiddenFaces({ group, toast, current, onLook, onEdit }) {
     const why = !file ? 'To delete them, open the robot from its files or its folder.'
       : !canCut(extOf(file.path)) ? 'They can be deleted in STL, Collada (.dae) and OBJ files, not in this kind.'
         : count === total ? 'That is all of it, so there would be nothing left.' : '';
-    $('hiddenNote').textContent = !count ? 'There’s nothing to delete, unless you add what can barely be seen.' : why || 'The red ones can’t be seen from any side. Turn the part and look before you delete them.';
+    $('hiddenNote').textContent = !count ? 'There’s nothing to delete, unless you add what can barely be seen.' : why || `The red ones can’t be seen from any side. ${$('hiddenClear').checked ? 'Turn the part and look' : 'Turn on “See through the rest” to look at them'} before you delete them.`;
     $('hiddenBarelyOut').textContent = Number($('hiddenBarely').value) ? `up to ${$('hiddenBarely').value}%` : 'no';
     $('hiddenDelete').disabled = !count || !!why;
     $('hiddenDelete').textContent = count ? `Delete ${number(count)}` : 'Delete';
@@ -73,6 +53,7 @@ export function setupHiddenFaces({ group, toast, current, onLook, onEdit }) {
 
   $('hiddenFind').addEventListener('click', async () => {
     const mine = (finding = new AbortController());
+    onLook();
     progress(0);
     $('hiddenBarely').value = 0;
     render('Looking from all sides…');
@@ -94,6 +75,10 @@ export function setupHiddenFaces({ group, toast, current, onLook, onEdit }) {
     faces.set(Number($('hiddenBarely').value) / 100);
     render();
   });
+  $('hiddenClear').addEventListener('change', () => {
+    render();
+    onLook();
+  });
   for (const id of ['hiddenStop', 'hiddenCancel']) $(id).addEventListener('click', stop);
   $('hiddenDelete').addEventListener('click', async () => {
     const { ms, file: { path, file } } = current();
@@ -104,7 +89,7 @@ export function setupHiddenFaces({ group, toast, current, onLook, onEdit }) {
     try {
       const data = new Uint8Array(await file.arrayBuffer());
       const size = data.length;
-      const less = await cut(extOf(path), data, keys, { signal: mine.signal, onProgress: (v) => progress(0.05 + v * 0.55) });
+      const { out: less } = await changeMesh({ ext: extOf(path), data, keys }, { signal: mine.signal, onProgress: (v) => progress(0.05 + v * 0.55) });
       if (finding !== mine) return;
       // The page stands still while the new file is read, for about as long as the old one took. The bar goes on.
       render('Loading the smaller file…');
@@ -127,6 +112,14 @@ export function setupHiddenFaces({ group, toast, current, onLook, onEdit }) {
     stop,
     get on() {
       return !!faces;
+    },
+    /** Draw the rest faint, to see the red ones inside? */
+    get clear() {
+      return !!faces && $('hiddenClear').checked;
+    },
+    /** Also while it's still looking. */
+    get busy() {
+      return !!(faces || finding);
     },
     set wires(on) {
       wires = on;

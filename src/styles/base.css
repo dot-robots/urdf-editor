@@ -68,6 +68,7 @@ small { color: var(--ink-3); }
   z-index: 30;
 }
 .menu.open .menu-pop { display: block; }
+.mesh-menu { display: block; position: fixed; right: auto; min-width: 0; max-width: calc(100vw - 16px); z-index: 60; } .mesh-menu strong { overflow-wrap: anywhere; }
 .menu-pop button:not(.btn) {
   display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
   width: 100%;
@@ -402,7 +403,8 @@ body.dragging-files .drop-overlay { display: flex; }
   .brand-logo { height: 24px; }
   .brand-sub, .brand-divider, .wide-only, .topbar .caret { display: none; }
   .topbar .btn { padding: 3px 10px 0; }
-  .topbar   /* The top bar's menus: the width of the screen, below it (a scrolling top bar would cut them off). */
+  .topbar .theme-btn { width: 34px; height: 34px; }
+  /* The top bar's menus: the width of the screen, below it (a scrolling top bar would cut them off). */
   .topbar .menu-pop { position: fixed; left: 8px; right: 8px; top: 64px; width: auto; min-width: 0; max-height: calc(100% - 72px); overflow-y: auto; }
 }
 
@@ -513,6 +515,28 @@ code { font-family: var(--mono); font-size: 0.92em; }
 .tt-hint kbd { font-size: 10.5px; padding: 0 4px; }
 
 
+.sr-only { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.theme-btn { width: 38px; height: 38px; padding: 0; justify-content: center; }
+[data-theme='dark'] .icon-moon, :root:not([data-theme='dark']) .icon-sun { display: none; }
+
+/* ---------- our own drop-down lists: see app/dropdown.js ---------- */
+.dropdown { cursor: pointer; }
+.dropdown select {
+  pointer-events: none; appearance: none; padding-right: 24px; text-overflow: ellipsis;
+  background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238c8c8c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") right 6px center / 14px no-repeat;
+}
+.dropdown:hover select:enabled, .dropdown select[aria-expanded] { border-color: var(--ink-3); }
+.dropdown select:disabled { opacity: 0.6; }
+.dropdown-list { display: block; position: fixed; right: auto; box-sizing: border-box; min-width: 0; padding: 4px; border-radius: 10px; overflow-y: auto; overscroll-behavior: contain; font-size: 13px; z-index: 60; }
+.dropdown-list:focus { outline: none; }
+.dropdown-list > div { position: relative; padding: 8px 26px 6px 10px; border-radius: 7px; overflow-wrap: anywhere; line-height: 1.25; cursor: pointer; }
+.dropdown-list > .in-part-color { padding-left: 16px; }
+.dropdown-list > .in-part-color::before { content: ''; position: absolute; left: 5px; top: 6px; bottom: 6px; width: 4px; border-radius: 2px; background: var(--part); }
+.dropdown-list > .active { background: var(--red-soft); }
+.dropdown-list > [aria-selected='true'] { font-weight: 700; }
+.dropdown-list > [aria-selected='true']::after { content: ''; position: absolute; right: 11px; top: calc(50% - 7px); width: 4px; height: 8px; border: solid var(--red); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.dropdown-list small { display: block; font-size: 11px; font-weight: 400; color: var(--ink-3); }
+
 /* ---------- dark mode: what the variables don't cover ---------- */
 [data-theme='dark'] .brand-logo { filter: invert(1) hue-rotate(180deg) saturate(1.3); }
 [data-theme='dark'] .viewport { background: radial-gradient(ellipse at 50% 35%, #242424 0%, #1f1f1f 50%, #1a1a1a 100%); }
@@ -548,7 +572,7 @@ code { font-family: var(--mono); font-size: 0.92em; }
 }
 .left-page[hidden] { display: none; }
 .urdf-page { padding: 0; gap: 0; overflow: hidden; }
-@media (max-width: 400px) {
+@media (max-width: 450px) {
   .topbar .brand { display: none; } /* a small phone: the buttons need the room */
 }
 @media (hover: none) {

@@ -102,6 +102,7 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded, files 
       }
       const e = robots.active;
       if (!e) return toast('No URDF or xacro in there. Open a robot first, then its meshes.', true);
+      robots.emit('files');
       useFiles(e.meshLib, upload);
       if (e.upload) {
         const added = new Set(entries.map((x) => x.path));

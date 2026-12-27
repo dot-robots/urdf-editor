@@ -1,4 +1,4 @@
-// Before materials with the same color become one: which ones, group by group, each to approve and any of them to leave out.
+// Before materials with the same color become one: which ones, group by group or all at once, and any of them to leave out.
 import { $, esc } from './dom.js';
 
 /**
@@ -8,30 +8,36 @@ import { $, esc } from './dom.js';
 export function reviewGroups(groups) {
   const dialog = $('combineDialog');
   const chosen = [];
-  const picked = () => [...$('combineList').querySelectorAll('input')].flatMap((input, i) => (input.checked ? [i] : []));
+  const all = $('combineAll');
+  /** By group shown, the members that are ticked. */
+  const picked = () => [...$('combineList').children].map((g) => [...g.querySelectorAll('input')].flatMap((input, i) => (input.checked ? [i] : [])));
   function count() {
-    const n = picked().length;
-    $('combineOk').disabled = n < 2;
-    $('combineOk').textContent = n < 2 ? 'Choose two or more' : `Combine these ${n}`;
+    const each = picked().filter((g) => g.length > 1);
+    $('combineOk').disabled = !each.length;
+    $('combineOk').textContent = !each.length ? 'Choose two or more' : all.checked ? `Combine ${each.length} ${each.length === 1 ? 'group' : 'groups'}` : `Combine these ${each[0].length}`;
   }
   function show() {
-    const { hex, members } = groups[chosen.length];
-    $('combineTitle').textContent = `Combine into one material?${groups.length > 1 ? ` (${chosen.length + 1} of ${groups.length})` : ''}`;
-    $('combineList').innerHTML = members.map(({ name, note }) => `<label class="check"><input type="checkbox" checked /><span class="checkbox"></span><i style="background: ${hex}"></i><span>${esc(name || 'No name')}${note ? `<small>${esc(note)}</small>` : ''}</span></label>`).join('');
+    const left = groups.slice(chosen.length);
+    $('combineTitle').textContent = all.checked ? `Combine ${left.length} groups into one material each?` : `Combine into one material?${groups.length > 1 ? ` (${chosen.length + 1} of ${groups.length})` : ''}`;
+    $('combineList').innerHTML = (all.checked ? left : left.slice(0, 1)).map(({ hex, members }) => `<div role="group" aria-label="${hex}">${members.map(({ name, note }) => `<label class="check"><input type="checkbox" checked /><span class="checkbox"></span><i style="background: ${hex}"></i><span>${esc(name || 'No name')}${note ? `<small>${esc(note)}</small>` : ''}</span></label>`).join('')}</div>`).join('');
     $('combineList').scrollTop = 0;
-    $('combineSkip').hidden = groups.length < 2;
+    $('combineSkip').hidden = groups.length < 2 || all.checked;
+    all.parentElement.hidden = left.length < 2;
+    $('combineAllText').textContent = `Combine all ${left.length} groups`;
     count();
   }
   return new Promise((resolve) => {
     let result = null;
-    const next = (members) => {
-      chosen.push(members);
+    const next = (...members) => {
+      chosen.push(...members);
       if (chosen.length < groups.length) return show();
       result = chosen;
       return dialog.close();
     };
     $('combineList').onchange = count;
-    $('combineOk').onclick = () => next(picked());
+    all.checked = false;
+    all.onchange = show;
+    $('combineOk').onclick = () => next(...picked());
     $('combineSkip').onclick = () => next([]);
     $('combineCancel').onclick = () => dialog.close();
     dialog.onclose = () => resolve(result);

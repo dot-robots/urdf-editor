@@ -1,9 +1,11 @@
 // The units in the code. Shown as it is in the file, every number has its unit after it. In other units there's a field over
 // each value: the code under it stays standard URDF, and that is what's saved, downloaded, copied and undone.
-import { syntaxTree } from '@codemirror/language';
+// Without units in the code (units.inCode) it's plain text, as in the file.
+import { isolateHistory } from '@codemirror/commands';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { Prec, StateEffect } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from '@codemirror/view';
-import { URDF_UNITS, kindOf, retyped, shown, unitOf, units } from './units.js';
+import { URDF_UNITS, fromUnits, kindOf, retyped, shown, unitOf, units } from './units.js';
 
 const refresh = StateEffect.define();
 /** The units changed. */
@@ -48,11 +50,12 @@ class Field extends WidgetType {
     input.addEventListener('blur', () => {
       if (input.value === this.text || !el.isConnected) return;
       const value = retyped(this.kind, this.raw, input.value);
-      if (value === null) {
+      if (value === null || value === this.raw) {
         const typed = input.value;
         input.value = this.text;
         fit();
-        return el.dispatchEvent(new CustomEvent('unit-problem', { bubbles: true, detail: typed }));
+        if (value === null) el.dispatchEvent(new CustomEvent('unit-problem', { bubbles: true, detail: `"${typed}" doesn't fit there. It takes as many numbers as there were, and units of the same kind.` }));
+        return;
       }
       const from = view.posAtDOM(el);
       el.dispatchEvent(new CustomEvent('unit-change', { bubbles: true, detail: { from, to: from + this.raw.length, insert: value } }));
@@ -88,26 +91,38 @@ const attribute = (state, element, wanted) => {
   return undefined;
 };
 
+/** What kind of number a value in the code is, or undefined. */
+function kindAt(state, node) {
+  const path = [];
+  let joint;
+  for (let el = node.parent.parent.parent; el; el = el.parent) {
+    if (el.name !== 'Element') continue;
+    path.push(tagName(state, el));
+    if (path.at(-1) === 'joint') joint = attribute(state, el, 'type');
+  }
+  const attr = node.parent.getChild('AttributeName');
+  return attr && kindOf(path, state.sliceDoc(attr.from, attr.to), joint);
+}
+
+/** What's between the quotes of an attribute, or null: it isn't closed yet. */
+function rawIn(state, { name, node }) {
+  if (name !== 'AttributeValue' || node.parent.name !== 'Attribute') return null;
+  const quoted = state.sliceDoc(node.from, node.to);
+  return /^(["'])[^"'\n]*\1$/.test(quoted) ? quoted.slice(1, -1) : null;
+}
+const isNumbers = (raw) => raw.trim().split(/\s+/).every((n) => Number.isFinite(Number(n)));
+
 function fieldsIn(view) {
   const { state } = view;
   const fields = [];
   const marks = [];
+  if (!units.inCode) return { fields: Decoration.none, shown: Decoration.none };
   for (const { from, to } of view.visibleRanges) {
-    syntaxTree(state).iterate({ from, to, enter({ name, node }) {
-      if (name !== 'AttributeValue' || node.parent.name !== 'Attribute') return;
-      const quoted = state.sliceDoc(node.from, node.to);
-      if (!/^(["'])[^"'\n]*\1$/.test(quoted)) return; // not closed yet
-      const raw = quoted.slice(1, -1);
-      if (raw.trim() && !raw.trim().split(/\s+/).every((n) => Number.isFinite(Number(n)))) return;
-      const path = [];
-      let joint;
-      for (let el = node.parent.parent.parent; el; el = el.parent) {
-        if (el.name !== 'Element') continue;
-        path.push(tagName(state, el));
-        if (path.at(-1) === 'joint') joint = attribute(state, el, 'type');
-      }
-      const attr = node.parent.getChild('AttributeName');
-      const kind = kindOf(path, state.sliceDoc(attr.from, attr.to), joint);
+    syntaxTree(state).iterate({ from, to, enter(ref) {
+      const { node } = ref;
+      const raw = rawIn(state, ref);
+      if (raw === null || !isNumbers(raw)) return;
+      const kind = kindAt(state, node);
       if (!kind) return;
       if (!units.code || unitOf(kind).size === 1) {
         if (raw) marks.push(Decoration.mark({ class: 'cm-unit' }).range(node.from + 1, node.to - 1));
@@ -156,10 +171,62 @@ function enter(view, { typed = '', back = true, ahead = true } = {}) {
   return true;
 }
 
+/** "3ft", or a sum, typed or pasted right in the code becomes a number in the URDF's units as soon as the cursor is out of it. */
+const typedUnits = ViewPlugin.fromClass(class {
+  constructor(view) {
+    Object.assign(this, { view, edited: null }); // edited: { from, to }, where was typed since
+  }
+
+  update(u) {
+    for (const tr of u.transactions) {
+      if (!tr.docChanged) continue;
+      if (tr.isUserEvent('undo') || tr.isUserEvent('redo')) this.edited = null; // that brings back what was typed
+      else if (this.edited) this.edited = { from: tr.changes.mapPos(this.edited.from, -1), to: tr.changes.mapPos(this.edited.to, 1) };
+      if (!['input', 'delete'].some((e) => tr.isUserEvent(e))) continue;
+      tr.changes.iterChangedRanges((_, __, from, to) => {
+        this.edited = { from: Math.min(from, this.edited?.from ?? from), to: Math.max(to, this.edited?.to ?? to) };
+      });
+    }
+    if (this.edited && (u.docChanged || u.selectionSet || u.focusChanged)) queueMicrotask(() => this.convert()); // not during an update
+  }
+
+  /** all: also where the cursor is. Says if anything changed. */
+  convert(all = !this.view.hasFocus) {
+    const { view, edited } = this;
+    if (!edited || view.plugin(typedUnits) !== this || view.state.readOnly) return false;
+    const { state } = view;
+    const { head } = state.selection.main;
+    const changes = [];
+    const wrong = [];
+    this.edited = null;
+    ensureSyntaxTree(state, Math.min(edited.to + 1, state.doc.length), 100)?.iterate({ from: edited.from, to: edited.to, enter: (ref) => {
+      const { node } = ref;
+      const raw = rawIn(state, ref);
+      if (raw === null || isNumbers(raw) || raw.includes('$')) return; // $: xacro
+      const kind = kindAt(state, node);
+      if (!kind) return;
+      if (!all && head > node.from && head < node.to) return void (this.edited = { from: node.from + 1, to: node.to - 1 });
+      try {
+        changes.push({ from: node.from + 1, to: node.to - 1, insert: fromUnits(kind, raw, /^(xyz|rpy|size)\b/.test(state.sliceDoc(node.parent.from, node.from))) });
+      } catch (err) {
+        wrong.push(err.message);
+      }
+    } });
+    if (wrong.length) view.dom.dispatchEvent(new CustomEvent('unit-problem', { detail: wrong[0] }));
+    if (!changes.length) return false;
+    view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: 'units' });
+    return true;
+  }
+});
+/** Convert what's being typed now too, before the code is used. */
+export const settleUnits = (view) => view.plugin(typedUnits)?.convert(true);
+
 export const unitFields = [
   plugin,
+  typedUnits,
   Prec.highest(EditorView.inputHandler.of((view, from, to, typed) => from === to && !/["'<>\n]/.test(typed) && enter(view, { typed }))),
   Prec.highest(keymap.of([
+    { key: 'Enter', run: (view) => !!settleUnits(view) },
     { key: 'Backspace', run: (view) => enter(view, { ahead: false }) },
     { key: 'Delete', run: (view) => enter(view, { back: false }) },
   ])),

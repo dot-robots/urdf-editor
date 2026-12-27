@@ -11,11 +11,15 @@ import { HOSTED, tabStorage } from '../app/storage.js';
 import { setupPackageFiles } from '../app/package-files.js';
 import { setupMeshColors } from './mesh-colors.js';
 import { setupMeshFile } from './mesh-file.js';
+import { setupHandle } from './handle.js';
+import { setupMeshMenu } from './mesh-menu.js';
+import { setupOptimize } from './optimize.js';
 import { setupTextFile } from './text-file.js';
 import { SAMPLES } from '../samples/index.js';
 import { setupCollisions } from './collisions.js';
 import { setupDebug } from './debug.js';
 import { createEditor } from './editor.js';
+import { fileNames } from './file-names.js';
 import { JointPanel, sliderRange } from './joints.js';
 import { setupGround } from './ground.js';
 import { homeEdits } from './home.js';
@@ -23,6 +27,7 @@ import { setupInertias, setupMasses } from './masses.js';
 import { setupMaterials } from './materials.js';
 import { ParamsPanel } from './params.js';
 import { PoseHistory } from './poses.js';
+import { setupShapes } from './shapes.js';
 import { setupTools } from './tools.js';
 import { TfTree } from './tree.js';
 import { has } from '../app/features.js';
@@ -33,6 +38,8 @@ import { setupUnits } from './units-menu.js';
  * app: the shared objects (settings, viewer, robots, backend, toast, state) plus app.showTooltip
  * and app.updateHint.
  */
+const siteTitle = document.title;
+
 export function createModel(app) {
   const { settings, saveSettings, viewer, robots, backend, toast, state } = app;
   setUnits(settings.units);
@@ -41,6 +48,7 @@ export function createModel(app) {
   // ---- joints panel ---------------------------------------------------------------------------------
   const panel = new JointPanel($('jointList'), $('jointCount'), {
     onInput: (name, value) => setJoint(robots.active, name, value),
+    onProblem: (message) => toast(message, true),
     onHover(name) {
       const view = robots.active?.view;
       if (viewer.drag || !view) return;
@@ -108,10 +116,16 @@ export function createModel(app) {
   const doneSoFar = () => ({ code: editor.undoDepth(), poses: robots.active?.poses?.undo.length ?? 0 });
   const fileStep = (what) => !isViewer() && files.next(robots.active, what, doneSoFar());
   const stepsOff = (what, off) => stepButtons(what).forEach((b) => (b.disabled = off));
+  let previewing = null; // 3D files are shown as they could be: what undo does then, to take that away
   function updateSteps() {
     const code = robots.active && !robots.active.readOnly;
+    if (previewing) {
+      stepsOff('undo', false);
+      return stepsOff('redo', true);
+    }
     stepsOff('undo', !poseStep('undo') && !fileStep('undo') && !(code && editor.undoDepth()));
     stepsOff('redo', !poseStep('redo') && !fileStep('redo') && !(code && editor.canRedo()));
+    return undefined;
   }
   /** Before joints move, so that can be undone. */
   function moving(e) {
@@ -128,12 +142,13 @@ export function createModel(app) {
   function stepCode(what) {
     if (robots.active?.readOnly) return;
     stepping = true;
-    if (editor[what]()) flushParse();
+    if (editor[what]()) parseNow();
     stepping = false;
   }
   /** Undo or redo the last thing done: a moved joint, a change in the code or a color in a 3D file. */
   function step(what) {
-    flushParse();
+    if (previewing) return void (what === 'undo' && previewing());
+    parseNow();
     textFile.flush();
     const pose = poseStep(what);
     if (fileStep(what)) {
@@ -160,16 +175,30 @@ export function createModel(app) {
 
   /** Mark in the side panel what's pointed at in 3D: a link, and the joint that moves it. */
   let pointed = { rows: [] };
+  // Pointing scrolls the panel to the part. Off the model again it goes back to where it was, unless something was clicked.
+  let before = null; // [[element, scrollTop]]
+  let goBack = 0;
+  const typing = () => document.activeElement.closest('#sidePanel input:not([type=range], [type=checkbox])');
+  function stayHere() {
+    clearTimeout(goBack);
+    before = null;
+  }
   function pointAt(link, joint = null) {
     panel.setHot(joint);
     if (pointed.link === link && pointed.joint === joint && pointed.rows.every((r) => r.isConnected)) return;
     for (const r of pointed.rows) r.classList.remove('pointed');
+    clearTimeout(goBack);
+    if (link !== null && !typing()) before ??= [...document.querySelectorAll('.tab-page, .tab-page > *, .tab-page [class*="-list"]')].map((el) => [el, el.scrollTop]);
+    else if (link === null) goBack = setTimeout(() => { // not in the gaps between parts
+      for (const [el, top] of before || []) el.scrollTop = top;
+      before = null;
+    }, 200);
     tree.setHot(link);
     const rows = link === null ? [] : [...$('sidePanel').querySelectorAll(`[data-link="${CSS.escape(link)}"]:not(.tf-row)`), ...materials.rowsOf(link)];
     for (const r of rows) r.classList.add('pointed');
     pointed = { link, joint, rows };
     // Not away from what's being typed there.
-    if (document.activeElement.closest('#sidePanel input:not([type=range], [type=checkbox])')) return;
+    if (typing()) return;
     if (joint) panel.scrollTo(joint);
     rows.find((r) => r.offsetParent)?.scrollIntoView({ block: 'nearest' });
   }
@@ -179,10 +208,12 @@ export function createModel(app) {
     const view = robots.active?.view;
     const colors = settings.display.partColors ? view?.partColors ?? null : null;
     params.show(robots.active, colors);
+    panel.showColors(colors);
     materials.render();
     meshColors.render();
     masses.render();
     inertias.render();
+    shapes.render();
     tree.build(view?.model, colors);
     editor.setPartColors(colors);
   }
@@ -295,7 +326,22 @@ export function createModel(app) {
   // ---- editor -----------------------------------------------------------------------------------------
   let parseTimer = null;
   let pendingParse = null;
+  let onDisk = { at: 0 }; // the files next to a URDF on the server
+  /** The files to suggest in the code. */
+  async function namesFor(tag, typed) {
+    const e = robots.active;
+    const used = [...editor.getText().matchAll(/<(?:mesh|texture)\s[^>]*?filename\s*=\s*["']([^"'<>]+)["']/g)].map((m) => m[1]);
+    let from = { files: e.meshLib.files.map((f) => f.path), packages: [...e.meshLib.packages], urdf: e.meshLib.urdfPath };
+    if (onServer() && e.path) {
+      if (onDisk.path !== e.path || Date.now() - onDisk.at > 10000) onDisk = { path: e.path, at: Date.now(), found: backend.robotFiles(e.path).catch(() => null) };
+      from = await onDisk.found || from;
+    }
+    const typedNow = used.filter((n) => n !== typed); // not a name of its own yet
+    return fileNames(tag, typed, { ...from, used: typedNow });
+  }
+
   const editor = createEditor($('editorHost'), {
+    fileNames: namesFor,
     onProblem: (text) => toast(text, true),
     dark: document.documentElement.dataset.theme === 'dark',
     onChange(text) {
@@ -305,7 +351,7 @@ export function createModel(app) {
       if (!stepping && e.poses) e.poses.redo = []; // what was undone is no longer next
       if (!stepping && e.fileSteps) e.fileSteps.redo = [];
       clearTimeout(parseTimer);
-      parseTimer = setTimeout(flushParse, 220);
+      parseTimer = setTimeout(parseNow, 220);
       // Dirty state shows immediately, not after the debounce.
       const dirty = e.source === 'path' && text !== e.savedText;
       if (dirty !== e.dirty) {
@@ -325,10 +371,11 @@ export function createModel(app) {
   const files = setupPackageFiles({ robots, onChange: (upload, path) => textFile.changed(upload, path) });
   const textFile = setupTextFile({ robots, files, toast, onShow: () => robots.emit('list') });
   /** Another file than the code is changed, as a step to undo. */
-  function editFile(path, content) {
+  const editFile = (path, content) => editFiles([{ path, content }]);
+  function editFiles(changes) {
     flushParse();
     textFile.flush();
-    const drawn = files.edit(robots.active, path, content, doneSoFar());
+    const drawn = files.edit(robots.active, changes, doneSoFar());
     updateSteps();
     return drawn;
   }
@@ -338,6 +385,10 @@ export function createModel(app) {
     settings,
     toast,
     onEdit: editFile,
+    onPreview(on) {
+      previewing = on ? meshFile.escape : null;
+      updateSteps();
+    },
     onCode({ link, kind, index }) {
       if (isViewer()) return reveal('link', link);
       textFile.close();
@@ -353,6 +404,19 @@ export function createModel(app) {
     onReady() {
       meshColors.render();
       tools.section.refresh();
+    },
+  });
+  setupMeshMenu({
+    viewer,
+    robots,
+    onHide(shape, view) {
+      if (view.entry !== robots.active) robots.setActive(view.entry.id);
+      shapes.hide(shape);
+      toast(`Hidden. Bring it back under Shapes, in the Check tab.`);
+    },
+    onOpen({ filename, ...use }, view) {
+      if (view.entry && view.entry !== robots.active) robots.setActive(view.entry.id);
+      meshFile.open(filename, use);
     },
   });
   function openText(path) {
@@ -385,7 +449,12 @@ export function createModel(app) {
     onMaterial: (link, index, name) => write(() => editor.setMaterial(link, index, name)),
     onHome: (joint) => setHome([joint]),
     onMesh: meshFile.open,
+    onHandle(row) {
+      flushParse();
+      handle.toggle(row);
+    },
   });
+  const handle = setupHandle({ viewer, robots, settings, saveSettings, toast, params, onOpen: () => tools.closeAll(), onEdit: applyEdits });
 
   /** Change the code with `fn`, which says if it did. */
   function write(fn, message) {
@@ -466,6 +535,7 @@ export function createModel(app) {
   });
   actions.lift = ground.lift;
   const masses = setupMasses({ robots, settings, toast, onPick: editPart, onMass: (link, kg) => params.setMass(link, kg) });
+  const shapes = setupShapes({ robots, settings, viewer, onPick: editPart, onChange: () => robots.emit('save') });
   const inertias = setupInertias({ robots, settings, onPick: editPart });
   setupUnits({ settings, saveSettings });
   onUnits(() => {
@@ -476,14 +546,25 @@ export function createModel(app) {
     if (settings.display.masses) for (const masses of [false, true]) robots.setDisplay({ masses }); // its labels
     if (state.hover) app.showTooltip();
   });
+  const optimize = setupOptimize({
+    robots,
+    toast,
+    onEdit: editFiles,
+    onPreview(on) {
+      previewing = on ? optimize.stop : null;
+      updateSteps();
+    },
+  });
   const debug = setupDebug({ viewer, robots, settings, saveSettings, onMesh: meshFile.open });
   const tools = setupTools({
     viewer,
     robots,
     settings,
     saveSettings,
+    toast,
     onHome: homeAll,
-    onEscape: meshFile.escape,
+    onOpen: () => handle.hide(),
+    onEscape: () => handle.hide() || optimize.stop() || meshFile.escape(),
     onJoints(values) {
       const e = robots.active;
       moving(e);
@@ -495,7 +576,12 @@ export function createModel(app) {
     },
   });
 
+  /** Take over what was typed last. The code is about to be used or changed, so a "3ft" that isn't finished counts too. */
   function flushParse() {
+    if (editorOwner === robots.active) editor.settle();
+    parseNow();
+  }
+  function parseNow() {
     clearTimeout(parseTimer);
     if (!pendingParse) return;
     const { e, text } = pendingParse;
@@ -523,7 +609,7 @@ export function createModel(app) {
 
   /** Show the active robot's document in the editor. */
   function showInEditor(e) {
-    flushParse();
+    parseNow();
     if (!e) {
       editor.setState(editor.createState(''), { readOnly: true });
       updateEditorChrome();
@@ -569,7 +655,7 @@ export function createModel(app) {
     sel.value = e?.id || '';
     sel.disabled = robots.entries.length < 2;
     $('closeRobot').disabled = !e;
-    document.title = `${e ? `${e.name} · ` : ''}URDF ${isViewer() ? 'Viewer' : 'Editor'}`;
+    document.title = e && !sampleOf(e) ? `${e.name} · URDF ${isViewer() ? 'Viewer' : 'Editor'}` : siteTitle; // what search engines see
 
     const canSave = e?.source === 'path' && backend.server && !e.readOnly;
     $('saveAsBtn').disabled = !e || e.loading || !textOf(e);
@@ -748,6 +834,9 @@ export function createModel(app) {
   lists.addEventListener('pointerover', (e) => nameIn(e) && !e.buttons && e.pointerType !== 'touch' && !nameIn(e).contains(e.relatedTarget) && find(nameIn(e)));
   lists.addEventListener('focusin', (e) => nameIn(e)?.matches(':focus-visible') && find(nameIn(e)));
   for (const type of ['pointerout', 'focusout']) lists.addEventListener(type, leave);
+  // Room for a sum while it's typed.
+  lists.addEventListener('input', ({ target: t }) => t.matches('.param input, .joint-value') && t.classList.toggle('wide', t.value.length > 7));
+  lists.addEventListener('focusout', (e) => e.target.classList.remove('wide'));
 
   // ---- editor cursor -> the part in 3D ------------------------------------------------------------------
   function targetLabel(t, e) {
@@ -1026,6 +1115,7 @@ export function createModel(app) {
         editorTarget = null;
         return;
       }
+      stayHere();
       const e = pick.robot?.entry;
       if (e && e !== robots.active) robots.setActive(e.id);
       reveal(pick.kind === 'joint' ? 'joint' : 'link', pick.name);
@@ -1033,6 +1123,7 @@ export function createModel(app) {
     onDragJoint: (robot, name, value) => setJoint(robot.entry, name, value),
     onDragStart(robot, name) {
       if (robot.entry !== robots.active) return;
+      stayHere();
       panel.setHot(name);
       panel.scrollTo(name);
     },
@@ -1076,6 +1167,6 @@ export function createModel(app) {
       openPath: () => textFile.path() || meshFile.path(),
     },
     updateEditorChrome,
-    flush: flushParse,
+    flush: parseNow, // while someone's typing
   };
 }

@@ -2,6 +2,7 @@
 import { Align, FaceView, Measure, SectionView } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
 import { onPage } from '../app/pages.js';
+import { evaluate } from './expression.js';
 import { angleText, decimalsOf, lengthText, onUnits, unitOf, units } from './units.js';
 
 const NAMES = {
@@ -15,7 +16,7 @@ const NAMES = {
   world: (p) => `World ${p.world.toUpperCase()} ${p.world.length > 1 ? 'plane' : 'axis'}`,
 };
 
-export function setupTools({ viewer, robots, settings, saveSettings, onJoints, onHome, onEscape }) {
+export function setupTools({ viewer, robots, settings, saveSettings, toast, onJoints, onHome, onEscape, onOpen }) {
   // ---- measuring ----
   const usual = () => units.length === 'auto'; // then the switch on the card says m or mm
   const show = (length) => {
@@ -56,6 +57,7 @@ export function setupTools({ viewer, robots, settings, saveSettings, onJoints, o
   // These all take the clicks, so one at a time.
   const tools = { measure: null, align: null, face: new FaceView(viewer, { onDone: () => open(null) }) };
   function open(name) {
+    if (name) onOpen();
     if (name && !$('sectionCard').hidden) $('sectionBtn').click();
     for (const [n, tool] of Object.entries(tools)) if (n !== name) toggle(n, tool, false);
     if (name) toggle(name, tools[name], true);
@@ -93,7 +95,9 @@ export function setupTools({ viewer, robots, settings, saveSettings, onJoints, o
     else open(null);
   }, true); // before the menus close
   tools.measure = measure;
-  $('faceCancel').addEventListener('click', () => open(null));
+  for (const b of document.querySelectorAll('.hud-cards .card-close')) {
+    b.addEventListener('click', () => (b.parentElement.id === 'sectionCard' ? $('sectionBtn').click() : open(null)));
+  }
   // ---- look from: under the corner axes, and it moves along with them ----
   const lookFrom = $('lookFrom'); // kept: it leaves the page with the axes when those are switched
   const lookOpen = (on) => {
@@ -217,7 +221,10 @@ export function setupTools({ viewer, robots, settings, saveSettings, onJoints, o
   }
   $('sectionBtn').addEventListener('click', () => {
     const on = $('sectionCard').hidden;
-    if (on) open(null);
+    if (on) {
+      onOpen();
+      open(null);
+    }
     $('sectionCard').hidden = !on;
     $('sectionBtn').setAttribute('aria-pressed', on);
     if (on) middle();
@@ -231,8 +238,11 @@ export function setupTools({ viewer, robots, settings, saveSettings, onJoints, o
     applySection();
   });
   field.addEventListener('change', () => {
-    const at = Number(field.value.replace(',', '.'));
-    if (field.value.trim() && Number.isFinite(at)) cut.at = at / unit();
+    try {
+      if (field.value.trim()) cut.at = evaluate(field.value, 'length', 1 / unit())[0].value;
+    } catch (err) {
+      toast(err.message, true);
+    }
     applySection();
   });
   $('sectionFlip').addEventListener('click', () => {
@@ -253,5 +263,5 @@ export function setupTools({ viewer, robots, settings, saveSettings, onJoints, o
     applySection();
   });
 
-  return { update: () => section.update(), measure, align, section, placeLook };
+  return { update: () => section.update(), measure, align, section, placeLook, closeAll };
 }

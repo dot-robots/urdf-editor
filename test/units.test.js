@@ -9,7 +9,7 @@ test('shown in inches, written in meters', () => {
   setUnits(PRESETS.inch);
   assert.equal(shown('length', '0.0254'), '1');
   assert.equal(shown('length', '${width}'), '${width}');
-  assert.equal(standard('length', 2), '0.0508');
+  assert.equal(standard('length', '2'), '0.0508');
   assert.equal(shown('angle', '1.5707963'), '90');
   assert.equal(shown('mass', '0.45359237'), '1');
   assert.equal(unitOf('inertia').name, 'lb·in²');
@@ -30,7 +30,7 @@ test('every unit goes there and back', () => {
   for (const length of ['m', 'cm', 'mm', 'in', 'ft']) for (const mass of ['kg', 'g', 'lb', 'oz']) for (const force of ['Nm', 'kgfcm', 'lbfin']) for (const angle of ['deg', 'rad']) {
     setUnits({ length, mass, force, angle });
     for (const kind of ['length', 'angle', 'mass', 'inertia', 'torque', 'force', 'turning', 'speed']) {
-      for (const v of [0.0000037, 0.5, 1.5, -12.25]) assert.ok(Math.abs(Number(standard(kind, Number(shown(kind, v)))) - v) <= Math.abs(v) * 1e-5, `${v} ${kind} in ${unitOf(kind).name}`);
+      for (const v of [0.0000037, 0.5, 1.5, -12.25]) assert.ok(Math.abs(Number(standard(kind, shown(kind, v))) - v) <= Math.abs(v) * 1e-5, `${v} ${kind} in ${unitOf(kind).name}`);
     }
   }
 });

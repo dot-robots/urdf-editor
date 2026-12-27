@@ -1,6 +1,7 @@
 // Masses and inertia in the Check tab: what every part has, the ones that can't be right first.
 import { formatMass } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
+import { typingIn } from '../app/typing.js';
 import { isViewer } from '../app/pages.js';
 import { densityText, lengthText, massText, numberText, decimalsOf, parseMass, shown, unitOf } from './units.js';
 
@@ -14,6 +15,7 @@ const PROBLEMS = {
 export function setupMasses({ robots, settings, toast, onPick, onMass }) {
   const list = $('massList');
   function render() {
+    if (typingIn(list, render)) return;
     const { masses } = settings.display;
     $('massCard').hidden = !masses;
     const found = masses && robots.active?.view?.masses;
@@ -27,7 +29,7 @@ export function setupMasses({ robots, settings, toast, onPick, onMass }) {
     const { mass, link } = list.contains(document.activeElement) ? document.activeElement.dataset : {}; // where Tab went
     list.innerHTML = parts.map(([name, m]) => `<div class="mass-row ${m.problem || ''}"><button type="button" data-link="${esc(name)}" data-find="link" title="${m.density ? `About ${densityText(m.density)}. ` : ''}Click to select it">
       <i style="background: ${robots.active.view.massColors.get(name)}"></i><span>${esc(name)}${m.problem ? `<small>${PROBLEMS[m.problem](m)}</small>` : ''}</span></button>
-      <input type="text" data-mass="${esc(name)}" value="${massText(m.mass)}" placeholder="${isViewer() ? '' : 'add mass'}" title="Its mass: type one, in g, kg, lb or oz" aria-label="Mass of ${esc(name)}" spellcheck="false" autocomplete="off" ${readOnly || parseError || isViewer() ? 'disabled' : ''} /></div>`).join('');
+      <input type="text" data-mass="${esc(name)}" value="${massText(m.mass)}" placeholder="${isViewer() ? '' : 'add mass'}" title="Its mass: type one, in g, kg, lb or oz. Sums work too" aria-label="Mass of ${esc(name)}" spellcheck="false" autocomplete="off" ${readOnly || parseError || isViewer() ? 'disabled' : ''} /></div>`).join('');
     if (mass || link) [...list.querySelectorAll('input, button')].find((o) => (mass ? o.dataset.mass === mass : o.dataset.link === link))?.focus();
   }
   list.addEventListener('click', (e) => {
