@@ -18,6 +18,8 @@ import { PoseHistory } from './poses.js';
 import { setupTools } from './tools.js';
 import { TfTree } from './tree.js';
 
+const siteTitle = document.title;
+
 /**
  * app: the shared objects (settings, viewer, robots, backend, toast, state) plus app.showTooltip
  * and app.updateHint.
@@ -454,7 +456,7 @@ export function createModel(app) {
     sel.disabled = robots.entries.length < 2;
     $('closeRobot').disabled = !e;
     $('robotName').textContent = e?.name || 'no robot';
-    document.title = e ? `${e.name} · URDF Editor` : 'URDF Editor';
+    document.title = e && !sampleOf(e) ? `${e.name} · URDF Editor` : siteTitle; // what search engines see
 
     const canSave = e?.source === 'path' && backend.server && !e.readOnly;
     $('saveAsBtn').disabled = !e || e.loading || !textOf(e);
@@ -782,7 +784,9 @@ export function createModel(app) {
     // Undo from anywhere, also in the code: it's one history. Other text fields have their own.
     window.addEventListener('keydown', (e) => {
       const key = (e.ctrlKey || e.metaKey) && !e.altKey ? e.key.toLowerCase() : '';
-      if ((key !== 'z' && key !== 'y') || e.target.closest?.('input:not([type=range], [type=checkbox]), textarea, dialog')) return;
+      const field = e.target.closest?.('input:not([type=range], [type=checkbox]), textarea, dialog');
+      // In the Materials tab a field with nothing half-typed has nothing of its own to undo.
+      if ((key !== 'z' && key !== 'y') || (field && !(field.closest('[data-page="materials"]') && field.value === field.defaultValue))) return;
       const what = key === 'y' || e.shiftKey ? 'redo' : 'undo';
       e.preventDefault();
       e.stopPropagation();

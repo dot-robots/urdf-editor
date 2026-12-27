@@ -3,7 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>URDF Editor</title>
+    <title>URDF Viewer and Editor | Dot Robots</title>
+    <!-- For search engines, and links people share. The canonical one also counts for the copies: /dev and the ones on robots. -->
+    <meta name="description" content="Free online URDF viewer and editor. Open a URDF, xacro, zip or ROS 1 / ROS 2 package in your browser, see it in 3D, move the joints, and change links, joints, limits, masses and materials. Your files stay on your computer." />
+    <link rel="canonical" href="https://urdf.dot-robots.com/" />
+    <meta property="og:title" content="URDF Viewer and Editor" />
+    <meta property="og:description" content="Free online URDF viewer and editor. Open a URDF, xacro, zip or ROS 1 / ROS 2 package in your browser, see it in 3D, move the joints, and change links, joints, limits, masses and materials. Your files stay on your computer." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://urdf.dot-robots.com/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script>
       // Apply the saved theme before first paint (no flash).
@@ -209,7 +216,7 @@
             <button type="button" data-shapes="visual">Visual</button>
             <button type="button" data-shapes="collision">Collision</button>
           </div>
-          <label class="check" title="Parts with one joint between them, or fixed together, usually overlap there">
+          <label class="check" title="Parts with one joint between them, or fixed together, often overlap there">
             <input type="checkbox" id="collisionJoined" />
             <span class="checkbox"></span>
             <span>Also parts joined together</span>
@@ -243,7 +250,7 @@
       </section>
 
       <aside class="side-panel" id="sidePanel">
-        <div class="side-grip" id="sideGrip" title="Drag to resize. Double-click: the usual width."></div>
+        <div class="side-grip" id="sideGrip" title="Drag to resize. Double-click: the default width."></div>
         <nav class="tabs" id="tabs" role="tablist">
           <button role="tab" data-tab="joints">Joints</button>
           <button role="tab" data-tab="edit">Edit</button>

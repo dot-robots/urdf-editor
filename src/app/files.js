@@ -139,7 +139,7 @@ export async function findRobots(entries) {
     if (!(isXacro(e.path) || /\.xml$/i.test(e.path)) || e.file.size > 5e6) return null;
     const robot = (await e.file.text()).replace(/<!--[\s\S]*?-->/g, '').match(/<robot[\s>][^>]*/)?.[0];
     if (!robot) return null;
-    // Xacros with only macros in them, to include in others, usually don't name a robot.
+    // Xacros with only macros in them, to include in others, often don't name a robot.
     return isXacro(e.path) && !/\sname\s*=/.test(robot) ? null : e;
   }));
   const depth = (e) => e.path.split('/').length;

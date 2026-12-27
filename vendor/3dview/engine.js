@@ -14065,12 +14065,13 @@ function _6() {
 		...n,
 		vertexColors: !0,
 		linewidth: 3
-	})), 8.3)], o = [e6, t6].map((e) => [i(o6, r, 8.2), i(o6, { color: e }, 8.4)]), s = [i(a6, r, 8.2), i(a6, { color: n6 }, 8.4)];
+	})), 8.3)], o = [e6, t6].map((e, t) => [i(o6, r, 8.2), i(o6, { color: e }, 8.5 - t * .05)]), s = [i(a6, r, 8.2), i(a6, { color: n6 }, 8.4)];
 	return {
 		group: e,
 		update(t, n) {
 			let r = t.length();
-			if (e.scale.setScalar(+(r > 1e-6)), r <= 1e-6) return;
+			for (let t of e.children) t.visible = r > 1e-6;
+			if (r <= 1e-6) return;
 			p6(e, t.toArray());
 			for (let e of a) e.scale.z = r;
 			let i = Math.min(n * .1, r * .12);
@@ -16084,7 +16085,9 @@ var hS = new J(), gS = 2e3, _S = 40, vS = 150, yS = {
 			capture: !0,
 			passive: !1,
 			signal: p
-		}), this.wheel = null, f.addEventListener("pointermove", (e) => this.handleMove(e)), f.addEventListener("pointerup", (e) => this.handleUp(e)), f.addEventListener("pointercancel", (e) => this.handleUp(e)), f.addEventListener("pointerleave", () => {
+		}), this.wheel = null;
+		for (let t of ["mouseup", "auxclick"]) e.addEventListener(t, (e) => e.button === 1 && e.preventDefault(), { signal: p });
+		f.addEventListener("pointermove", (e) => this.handleMove(e)), f.addEventListener("pointerup", (e) => this.handleUp(e)), f.addEventListener("pointercancel", (e) => this.handleUp(e)), f.addEventListener("pointerleave", () => {
 			this.drag || (this.pointer = null, this.overHandle = !1, this.tool?.hover(null), this.setHovered(null));
 		}), this.resizeObserver = new ResizeObserver(() => this.resize()), this.resizeObserver.observe(e), this.resize(), this.renderer.setAnimationLoop(() => this.render(!1));
 	}
@@ -16850,7 +16853,7 @@ function tC(e) {
 			0,
 			0
 		]), p = Math.hypot(...u);
-		p < 1e-9 ? (o(s, "Joint axis must not be zero; using \"1 0 0\"."), u = [
+		p < 1e-9 ? (n !== "fixed" && n !== "floating" && o(s, "Joint axis must not be zero; using \"1 0 0\"."), u = [
 			1,
 			0,
 			0
@@ -17339,7 +17342,7 @@ var iw = class {
 				break;
 			case "mesh": {
 				let o = new fi();
-				return o.scale.set(...i.scale), r.add(o), this.attachMesh(o, i.filename, a, t, !!e.material?.color, n), r;
+				return o.scale.set(...i.scale), r.add(o), this.attachMesh(o, i.filename, a, t, e.material, n), r;
 			}
 		}
 		let s = new Q(o, a);
@@ -17368,9 +17371,9 @@ var iw = class {
 				return;
 			}
 			let a = o.value, s;
-			a.kind === "geometry" ? (a.geometry.hasColors && !i && r === "visual" && (n.vertexColors = !0, n.color.set(0xffffff)), a.flat && r === "visual" && (n.flatShading = !0), s = new Q(a.geometry, a.flat && r === "collision" ? this.flatCollisionMaterial : n)) : (s = a.object.clone(!0)).traverse((e) => {
+			a.kind === "geometry" ? (a.geometry.hasColors && !i?.color && r === "visual" && (n.vertexColors = !0, n.color.set(0xffffff)), a.flat && r === "visual" && (n.flatShading = !0), s = new Q(a.geometry, a.flat && r === "collision" ? this.flatCollisionMaterial : n)) : (s = a.object.clone(!0)).traverse((e) => {
 				if (e.isMesh) {
-					if (r === "visual" && a.ownMaterials) {
+					if (r === "visual" && a.ownMaterials && !i?.recolored) {
 						let t = (e) => {
 							let t = e.clone();
 							return t.userData.baseOpacity = e.opacity, t.userData.baseTransparent = e.transparent, t;
@@ -20031,7 +20034,7 @@ var CA = {
 			0,
 			1,
 			2
-		].map((t) => f(u.points[u.corners[e * 3 + t]]))), v = `${h} surface ${Math.min(...m.tris)}`;
+		].map((t) => f(u.points[u.corners[e * 3 + t]]))), v = `${h} surface ${m.tris.values().next().value}`;
 		if (m.type === "cylinder") return {
 			...o,
 			type: "cylinder",
@@ -25975,7 +25978,7 @@ var yI = class {
 			};
 			i >= 0 ? this.files[i] = a : this.files.push(a);
 			let o = this.blobUrls.get(r);
-			o && URL.revokeObjectURL(o), this.blobUrls.delete(r);
+			o && URL.revokeObjectURL(o), this.blobUrls.delete(r), this.textures?.get(`file:${r}`)?.dispose(), this.textures?.delete(`file:${r}`);
 		}
 		for (let [e, t] of this.cache) (t.state !== "ok" || e.startsWith("file:")) && this.cache.delete(e);
 	}

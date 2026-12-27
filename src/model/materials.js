@@ -1,6 +1,7 @@
 // The Materials tab: every material in the URDF, its colour, texture and the parts that use it.
 import { colorPicker } from '../app/color-picker.js';
 import { $, esc } from '../app/dom.js';
+import { typingIn } from '../app/typing.js';
 
 const byte = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0');
 const toHex = (rgba) => `#${rgba.slice(0, 3).map(byte).join('')}`;
@@ -35,6 +36,7 @@ export function setupMaterials({ editor, robots, toast, onEdit, onAdd, onReveal,
   let html = '';
 
   function render() {
+    if (typingIn(el, render)) return;
     const e = robots.active;
     if (!e?.model) {
       el.innerHTML = html = '<div class="joint-empty">No materials yet.</div>';

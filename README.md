@@ -41,7 +41,7 @@ the grid; marker size; dark mode (moon button or `D`).
 
 - **Check collisions:** says which parts overlap, makes them see-through and shows the volume they
   share in red, live as joints move. It checks the visual or the collision shapes. Parts joined
-  together usually overlap at the joint, so they're left out unless you ask for them. For the joint
+  together often overlap at the joint, so they're left out unless you ask for them. For the joint
   you moved, it offers the limit at which the two parts start to touch, with the other joints as they
   are, and writes it in the code when you click it.
 

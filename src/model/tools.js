@@ -66,7 +66,11 @@ export function setupTools({ viewer, robots, settings, saveSettings, onJoints, o
   }
   window.addEventListener('keydown', (e) => {
     const name = Object.keys(tools).find((n) => !$(`${n}Card`).hidden);
-    if (e.key !== 'Escape' || !name || e.target.closest?.('.cm-editor, input, select')) return;
+    if (e.key !== 'Escape' || e.target.closest?.('.cm-editor, input, select') || document.querySelector('.menu.open, dialog[open]')) return;
+    if (!name) {
+      if (!$('sectionCard').hidden) $('sectionBtn').click();
+      return;
+    }
     if (tools[name].picks.length) tools[name].clear();
     else open(null);
   });

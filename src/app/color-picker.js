@@ -44,7 +44,7 @@ export function colorPicker(host, hex, { swatches, onInput, onChange }) {
     shade.setAttribute('aria-valuenow', Math.round(hsv[2] * 100));
     shade.setAttribute('aria-valuetext', `Saturation ${Math.round(hsv[1] * 100)}%, brightness ${Math.round(hsv[2] * 100)}%`);
     hue.value = hsv[0];
-    code.value = now;
+    code.value = code.defaultValue = now;
     for (const b of row.children) b.setAttribute('aria-pressed', b.dataset.hex === now);
   };
   const choose = (next, done) => {
@@ -81,7 +81,7 @@ export function colorPicker(host, hex, { swatches, onInput, onChange }) {
     choose(at(e), true);
   };
   shade.onpointercancel = () => {
-    if (before) choose(before);
+    if (before) choose(before, true);
     before = null;
   };
   shade.onkeydown = (e) => {

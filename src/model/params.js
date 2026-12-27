@@ -2,6 +2,7 @@
 // the code is on, which is also what was clicked in 3D or in the TF tree.
 import { MOVABLE_TYPES, boxInertia } from '../../vendor/3dview/engine.js';
 import { esc } from '../app/dom.js';
+import { typingIn } from '../app/typing.js';
 
 const TYPES = ['revolute', 'continuous', 'prismatic', 'fixed', 'floating', 'planar'];
 const DEG = Math.PI / 180;
@@ -168,7 +169,8 @@ export class ParamsPanel {
     this.refresh();
   }
 
-  refresh() {
+  refresh = () => {
+    if (typingIn(this.el, this.refresh)) return;
     const { entry, el, partEl } = this;
     const model = entry?.model;
     if (!model?.links.size) {
@@ -215,7 +217,7 @@ export class ParamsPanel {
       field.disabled = !!entry.parseError || entry.readOnly;
     }
     el.classList.toggle('broken', !!entry.parseError);
-  }
+  };
 
   rowHtml(r) {
     const id = this.rows.push(r) - 1;
@@ -269,7 +271,10 @@ export class ParamsPanel {
       }
       value = row.angle ? tidy(n * DEG, 6) : String(n);
     }
-    if (!text && (row.attr || row.required)) return this.refresh(); // can't be left out
+    if (!text && (row.attr || row.required)) {
+      this.refresh();
+      return this.toast("This can't be empty, so it's back to what it was.", true);
+    }
     if (row.newMass) return this.addMass(Number(value));
     if (row.attr) {
       const parts = this.parts(row);

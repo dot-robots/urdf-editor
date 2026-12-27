@@ -1,6 +1,21 @@
 import { MeshLibrary, RobotView, parseURDF } from '../../vendor/3dview/engine.js';
 
+/**
+ * Mark the materials that aren't as in the URDF that was opened: a color someone picked shows on a mesh that has its own.
+ * shortcut: a renamed link shows its mesh's own colors again, until renames are tracked.
+ */
+export function markRecolored(model, original) {
+  const look = (v) => JSON.stringify([v.material?.color ?? null, v.material?.texture ?? null]);
+  for (const [name, link] of model.links) {
+    link.visuals.forEach((v, i) => {
+      const was = original.links.get(name)?.visuals[i];
+      if (v.material && was && look(v) !== look(was)) v.material = { ...v.material, recolored: true };
+    });
+  }
+}
+
 const rid = () => Math.random().toString(36).slice(2, 9);
+const clean = (name) => String(name || 'robot').trim().replace(/[\s/]+/g, '_') || 'robot';
 
 /**
  * The robots open in the editor. Only the active one is shown, at the origin. Each entry:
@@ -42,12 +57,12 @@ export class RobotManager extends EventTarget {
   }
 
   uniqueName(base, exceptId) {
-    const clean = String(base || 'robot').trim().replace(/[\s/]+/g, '_') || 'robot';
+    const wanted = clean(base);
     const taken = new Set(this.entries.filter((e) => e.id !== exceptId).map((e) => e.name));
-    if (!taken.has(clean)) return clean;
+    if (!taken.has(wanted)) return wanted;
     let i = 2;
-    while (taken.has(`${clean}_${i}`)) i++;
-    return `${clean}_${i}`;
+    while (taken.has(`${wanted}_${i}`)) i++;
+    return `${wanted}_${i}`;
   }
 
   // ---- adding / removing ----------------------------------------------------------------
@@ -177,7 +192,15 @@ export class RobotManager extends EventTarget {
       return;
     }
     e.parseError = null;
-    if (!e.name) e.name = this.uniqueName(res.model.name, e.id);
+    const { name } = res.model;
+    // A file saved under another name keeps that, until the robot's name is changed.
+    const renamed = e.model ? e.model.name !== name : e.source === 'inline' && e.name.replace(/_\d+$/, '') !== clean(name).replace(/_\d+$/, '');
+    if (!e.name || renamed) e.name = this.uniqueName(name, e.id);
+    const first = e.openedText ?? (e.firstText ??= e.savedText ?? e.text);
+    if (first !== e.text) {
+      if (e.first?.text !== first) e.first = { text: first, model: parseURDF(first).model };
+      if (e.first.model) markRecolored(res.model, e.first.model);
+    }
     const view = new RobotView(res.model, e.meshLib, {
       display: this.settings.display,
       respectLimits: this.settings.respectLimits,
