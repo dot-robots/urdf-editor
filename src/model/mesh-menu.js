@@ -13,8 +13,8 @@ export function shapeAt(pick) {
   return geometry ? { filename: geometry.type === 'mesh' ? geometry.filename : null, link: pick.name, kind: pick.collision ? 'collision' : 'visual', index } : null;
 }
 
-/** onOpen(shape, robot), onHide(shape, robot) */
-export function setupMeshMenu({ viewer, robots, onOpen, onHide }) {
+/** onOpen(shape, robot), onIsolate(shape, robot), onHide(shape, robot) */
+export function setupMeshMenu({ viewer, robots, onOpen, onIsolate, onHide }) {
   const canvas = viewer.renderer.domElement;
   const menu = document.createElement('div');
   menu.className = 'menu-pop mesh-menu';
@@ -33,13 +33,14 @@ export function setupMeshMenu({ viewer, robots, onOpen, onHide }) {
     const pick = robots.file ? null : viewer.pick(e.clientX, e.clientY);
     const shape = shapeAt(pick);
     const canHide = has('tabs.check') && has('check tab.shapes');
-    if (!shape || !(shape.filename || canHide)) return;
-    menu.innerHTML = `${shape.filename ? `<button type="button" role="menuitem" data-open><strong>Open ${esc(shape.filename.split('/').pop())}</strong><small>Just this 3D file. Esc goes back</small></button>` : ''}
+    if (!shape) return;
+    menu.innerHTML = `<button type="button" role="menuitem" data-isolate><strong>Isolate this ${shape.kind} shape</strong><small>Only this one, where it is. The rest hides, or goes faint</small></button>
+      ${shape.filename ? `<button type="button" role="menuitem" data-open><strong>Open ${esc(shape.filename.split('/').pop())}</strong><small>Just this 3D file. Esc goes back</small></button>` : ''}
       ${canHide ? `<button type="button" role="menuitem" data-hide><strong>Hide this ${shape.kind} shape</strong><small>Of ${esc(shape.link)}. The URDF stays as it is</small></button>` : ''}`;
     for (const b of menu.children) {
       b.onclick = () => {
         close();
-        ('open' in b.dataset ? onOpen : onHide)(shape, pick.robot);
+        ('open' in b.dataset ? onOpen : 'isolate' in b.dataset ? onIsolate : onHide)(shape, pick.robot);
       };
     }
     menu.hidden = false;

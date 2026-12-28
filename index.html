@@ -32,7 +32,11 @@
         <a href="#viewer" title="Look at the robot and move it. Nothing here changes the URDF">Viewer</a>
         <a href="#editor" title="Change the URDF">Editor</a>
       </nav>
-      <select data-feature="top bar.robot list" class="robot-select" id="editorRobot" title="Which robot" aria-label="Which robot"></select>
+      <select data-feature="top bar.robot list" class="robot-select viewer-only" id="editorRobot" title="Which robot" aria-label="Which robot"></select>
+      <div class="menu branch-menu" id="branchMenu" data-feature="top bar.branch" hidden>
+        <button type="button" class="btn small" id="branchBtn" aria-haspopup="true" title="The branch of the code this page is from. Click to go to another one"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="4.500" cy="3.500" r="1.800"/><circle cx="4.500" cy="12.500" r="1.800"/><circle cx="11.500" cy="5.500" r="1.800"/><path d="M4.500 5.300v5.400M11.500 7.300c0 2.200-3 2.200-5.400 3.900"/></svg><span id="branchName"></span></button>
+        <div class="menu-pop"><h4>Branch</h4><div id="branchList"></div></div>
+      </div>
       <div class="spacer"></div>
 
       <button data-feature="settings.dark mode" class="icon-btn theme-btn" id="themeBtn" title="Dark mode (D)" aria-label="Dark mode">
@@ -87,6 +91,7 @@
           <div data-feature="settings.decimals">
           <h4>Numbers</h4>
           <div class="unit-choices"><label title="In the code and where you change the URDF, numbers always stay whole"><span>Decimals</span><select id="unitDecimals"><option value="auto">automatic</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label></div>
+          <label class="check" title="1.50 instead of 1.5"><input type="checkbox" id="unitZeros" /><span class="checkbox"></span><span>Show zeros at the end</span></label>
           </div>
           <div data-feature="settings.mouse controls">
           <h4>Mouse controls</h4>
@@ -97,6 +102,7 @@
           <h4>Look</h4>
           <div class="toggle-grid">
             <label data-feature="settings.perspective" class="toggle"><input type="checkbox" id="showPerspective" /><span class="switch"></span><span class="toggle-text">Perspective<small>off: same size near and far</small></span></label>
+            <label data-feature="top bar.branch" class="toggle"><input type="checkbox" id="showBranch" /><span class="switch"></span><span class="toggle-text">Branch button<small>also on the main branch</small></span></label>
           </div>
           </div>
         </div>
@@ -113,10 +119,11 @@
           </button>
         </nav>
         <div class="left-page urdf-page" id="urdfPage" data-lpage="urdf">
+        <details class="files" id="robotList" data-feature="top bar.robot list" open>
+          <summary>Robots <span class="count" id="robotCount"></span></summary>
+          <div class="file-tree" id="robotRows"></div>
+        </details>
         <div class="pane-head">
-          <button class="icon-btn" id="closeRobot" title="Close this robot (the file stays on disk)" aria-label="Close this robot">
-            <svg viewBox="0 0 16 16" width="12" height="12"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          </button>
           <button class="status" id="status" title="Show problems"></button>
           <div class="spacer"></div>
           <label class="check units-check" data-feature="settings.units" title="Show the unit after each number. Off: the code as in the file, in m, rad and kg"><input type="checkbox" id="unitsInCode" /><span class="checkbox"></span><span>Units</span></label>
@@ -138,6 +145,7 @@
           <p class="param-note" id="fileNote">Changes here are in your download. The robot shown was made from this xacro before: close it and open the xacro again to see them.</p>
           <div class="editor-host" id="fileHost"></div>
           <div class="file-table" id="fileTable" tabindex="0" hidden></div>
+          <figure class="file-image" id="fileImage" hidden><img id="fileImg" alt="" /><figcaption id="fileImageNote"></figcaption></figure>
         </div>
         <div class="editor-host" id="editorHost"></div>
         <div class="editor-foot" id="editorFoot"></div>
@@ -163,7 +171,7 @@
             <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 1.500v13M5 3.500h9v3H5zM5 9.500h5.500v3H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>Align</span>
           </button>
-          <button data-feature="tools.section" class="icon-btn floating viewer-only" id="sectionBtn" title="Cut through the robot to look inside" aria-pressed="false" aria-label="Section view">
+          <button data-feature="tools.section" class="icon-btn floating" id="sectionBtn" title="Cut through the robot to look inside" aria-pressed="false" aria-label="Section view">
             <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2.500 2.500h11v11h-11zM8 1v14M8 6l5-3.500M8 10l5.500-4M8 13.500l5.500-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>Section</span>
           </button>
@@ -211,6 +219,7 @@
               <div data-group><h4>Around it</h4>
               <div class="toggle-grid">
                 <label data-feature="shown in 3d.grid" class="toggle"><input type="checkbox" id="showGrid" /><span class="switch"></span><span class="toggle-text">Grid<small>ground plane</small></span></label>
+                <label data-feature="shown in 3d.shadows" class="toggle"><input type="checkbox" id="showShadows" /><span class="switch"></span><span class="toggle-text">Shadows<small>on the ground and the parts</small></span></label>
                 <label data-feature="shown in 3d.world frame" class="toggle robot-only"><input type="checkbox" id="showWorld" /><span class="switch"></span><span class="toggle-text">World frame<small>axes at the origin</small></span></label>
                 <label data-feature="shown in 3d.view axes" class="toggle"><input type="checkbox" id="showViewAxes" /><span class="switch"></span><span class="toggle-text">View axes<small>in the corner, drag to move</small></span></label>
               </div></div>
@@ -220,7 +229,8 @@
               </div>
               <div class="range-field" data-feature="shown in 3d.detail while moving" title="A model that’s too slow to draw is made simpler while it moves, and is whole again when it stops. Move this to see how it looks.">
                 <div class="range-head"><span>Detail while moving</span><output id="movingOut"></output></div>
-                <input type="range" id="movingDetail" min="0" max="6" step="1" class="dot-range" aria-label="Detail while moving" />
+                <div class="moving-track"><input type="range" id="movingDetail" min="0" max="6" step="1" class="dot-range" aria-label="Detail while moving" /><span id="movingBest" hidden>recommended</span></div>
+                <label class="check" title="Chosen from how quickly this computer draws the model"><input type="checkbox" id="movingAuto" /><span class="checkbox"></span><span>Auto</span></label>
               </div>
               <div class="range-field robot-only" data-feature="shown in 3d.marker size">
                 <div class="range-head"><span>Marker size</span><output id="markerOut"></output></div>
@@ -290,19 +300,31 @@
           <label class="section-at"><span>Step</span><input type="text" id="handleStep" autocomplete="off" spellcheck="false" /><i id="handleUnit"></i></label>
           <p>Drag an arrow or a ring. Each changes one number. Ctrl+Z undoes it.</p>
         </div>
+        <div class="collision-card" id="isolateCard" hidden>
+          <button type="button" class="card-close" id="isolateClose" aria-label="Close and show everything" title="Show everything">✕</button>
+          <strong id="isolateTitle"></strong>
+          <label class="range-field"><span class="range-head"><span>The rest of the robot</span><output id="isolateRestOut"></output></span><input type="range" class="dot-range" id="isolateRest" min="0" max="1" step="0.05" value="0" /></label>
+          <div class="card-row"><button type="button" class="btn small" id="isolateAll">Show everything</button></div>
+        </div>
         <div class="collision-card" id="sectionCard" hidden>
           <button type="button" class="card-close" aria-label="Close" title="Close">✕</button>
           <strong>Section view</strong>
-          <div class="card-row">
-            <div class="segmented small" id="sectionAxis" aria-label="Cut across">
-              <button type="button" data-axis="x">X</button>
-              <button type="button" data-axis="y">Y</button>
-              <button type="button" data-axis="z">Z</button>
+          <div class="section-list" id="sectionList"></div>
+          <div class="card-row"><button type="button" class="btn small" id="sectionAdd">Add a cut</button><button type="button" class="btn small" id="sectionOff" title="Nothing is cut then. The cuts stay in the list (double-click on Section does this too)">Turn all off</button></div>
+          <div id="sectionEdit">
+            <div class="card-row">
+              <div class="segmented small" id="sectionAxis" aria-label="Cut across">
+                <button type="button" data-axis="x">X</button>
+                <button type="button" data-axis="y">Y</button>
+                <button type="button" data-axis="z">Z</button>
+              </div>
+              <button type="button" class="btn small" id="sectionFlip" title="Leave out the other side">Flip</button>
             </div>
-            <button type="button" class="btn small" id="sectionFlip" title="Leave out the other side">Flip</button>
+            <label class="section-at"><span>Position</span><input type="text" id="sectionAt" autocomplete="off" /><i id="sectionUnit"></i></label>
+            <p>Click a face to put the plane on it, then drag the plane. It snaps to the frames of the parts.</p>
           </div>
-          <label class="section-at"><span>Position</span><input type="text" id="sectionAt" autocomplete="off" /><i id="sectionUnit"></i></label>
-          <p>Click a face to put the plane on it, then drag the plane. It snaps to the frames of the parts.</p>
+          <label class="check" title="As in a mechanical drawing. Off: you look into the shapes"><input type="checkbox" id="sectionSolid" /><span class="checkbox"></span><span>Show parts as solid</span></label>
+          <label class="check" title="Only the cut faces, to tell the parts apart"><input type="checkbox" id="sectionColors" /><span class="checkbox"></span><span>Color cut faces by part</span></label>
         </div>
         </div>
         <div class="hud-hint">
@@ -340,16 +362,18 @@
         <section class="tab-page mesh-page" id="meshPage" aria-labelledby="meshName" hidden>
           <div class="mesh-head-row"><button type="button" class="btn small" id="meshClose" title="Back to the robot (Esc)">‹ Robot</button><div><h3 id="meshName"></h3><small id="meshPath"></small></div>
             <div class="mesh-steps editor-only"><button type="button" class="btn small" data-step="undo" title="Undo the last change, such as deleted triangles or a color (Ctrl+Z)" disabled>Undo</button><button type="button" class="btn small" data-step="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button></div></div>
-          <div data-feature="check tab.wires"><div class="segmented small" id="meshWire" role="group" aria-label="Draw it as"><button type="button" data-wire="off">Solid</button><button type="button" data-wire="plain" title="The edges of the triangles, all in one color">Wires</button><button type="button" data-wire="colors" title="The edges of the triangles, in the colors of the part or of the heat map">Colored wires</button></div></div>
-          <div class="mesh-heat" data-feature="check tab.triangle heat map"><label class="check"><input type="checkbox" id="meshHeat" /><span class="checkbox"></span><span>Heat map of its triangles</span></label><div class="heat-legend" id="meshHeatLegend" hidden></div></div>
+          <div data-feature="check tab.wires"><div class="segmented small" id="meshWire" role="group" aria-label="Draw it as"><button type="button" data-wire="off">Solid</button><button type="button" data-wire="surface" title="The faces, with the edges of the triangles on them">Faces + wires</button><button type="button" data-wire="colors" title="Only the edges of the triangles">Wires</button><button type="button" data-wire="points" title="Only the corners of the triangles">Points</button></div></div>
+          <div class="mesh-heat" data-feature="check tab.triangle heat map"><label class="check"><input type="checkbox" id="meshHeat" /><span class="checkbox"></span><span>Color by triangle density</span></label><div class="heat-legend" id="meshHeatLegend" hidden></div></div>
+          <div class="mesh-partner" data-feature="check tab.visual and collision" hidden><label class="check"><input type="checkbox" id="meshPartner" /><span class="checkbox"></span><span id="meshPartnerName"></span></label><p id="meshPartnerNote" role="status"></p></div>
           <div class="editor-only" id="simplifyTool" data-feature="check tab.simplify">
             <button type="button" class="btn small" id="simplifyStart" title="Makes the file smaller and quicker with fewer triangles, where that can’t be seen. You see the result before anything is changed.">Simplify…</button>
             <div class="hidden-busy" id="simplifyBusy" hidden><span id="simplifyDoing" role="status"></span><div class="progress" id="simplifyProgress" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100"><i></i></div><button type="button" class="btn small" id="simplifyStop">Stop</button></div>
             <div class="check-card" id="simplifyFound" hidden>
               <strong id="simplifyTitle" role="status"></strong>
+              <div class="segmented small compare" id="simplifyCompare" role="group" aria-label="Which to show"><button type="button" data-which="before">Original</button><button type="button" data-which="after">Simplified</button></div>
               <p id="simplifyNote"></p>
               <label class="range-field"><span class="range-head"><span>How much it may change</span><output id="simplifyLevelOut"></output></span><input type="range" class="dot-range" id="simplifyLevel" min="0" max="4" step="1" value="1" /></label>
-              <div class="card-row"><button type="button" class="btn small btn-primary" id="simplifyApply">Use this</button><button type="button" class="btn small hold" id="simplifyCompare">Hold to compare</button><button type="button" class="btn small" id="simplifyCancel">Cancel</button></div>
+              <div class="card-row"><button type="button" class="btn small btn-primary" id="simplifyApply">Use this</button><button type="button" class="btn small" id="simplifyCancel">Cancel</button></div>
             </div>
           </div>
           <div class="editor-only" id="hiddenTool" data-feature="check tab.hidden faces">
@@ -357,6 +381,7 @@
             <div class="hidden-busy" id="hiddenBusy" hidden><span id="hiddenDoing" role="status"></span><div class="progress" id="hiddenProgress" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100"><i></i></div><button type="button" class="btn small" id="hiddenStop">Stop</button></div>
             <div class="check-card" id="hiddenFound" hidden>
               <strong id="hiddenTitle" role="status"></strong>
+              <div class="segmented small compare" id="hiddenCompare" role="group" aria-label="Which to show"><button type="button" data-which="before">With them</button><button type="button" data-which="after">Without them</button></div>
               <p id="hiddenNote"></p>
               <label class="range-field"><span class="range-head"><span>Also what can barely be seen</span><output id="hiddenBarelyOut"></output></span><input type="range" class="dot-range" id="hiddenBarely" min="0" step="0.5" value="0" /></label>
               <label class="check"><input type="checkbox" id="hiddenClear" /><span class="checkbox"></span><span>See through the rest</span></label>
@@ -374,10 +399,6 @@
             <h3 id="jointsRobot">Joints</h3>
             <span class="count" id="jointCount"></span>
           </div>
-          <div data-feature="joints tab.control mode" class="segmented" id="modeSeg" role="tablist" aria-label="Joint control mode">
-            <button data-mode="manual" role="tab">Manual control</button>
-            <button data-mode="inspect" role="tab">Inspect only</button>
-          </div>
           <label data-feature="joints tab.respect limits" class="check">
             <input type="checkbox" id="respectLimits" />
             <span class="checkbox"></span>
@@ -389,14 +410,14 @@
             <span>Resist past safety limits</span>
           </label>
           <div class="joint-tools">
+            <button data-feature="joints tab.zero" class="btn small" id="zeroBtn" title="Move every joint to its home position, 0 (or its nearest limit)">Home</button>
+            <button data-feature="joints tab.random" class="btn small viewer-only" id="randomBtn" title="Random pose within the slider ranges">Random</button>
+            <button data-feature="joints tab.set as home" class="btn small editor-only" id="homeBtn" title="Where the joints are now becomes 0 for all of them. Their limits move along. You can undo this.">Set as home</button>
+            <div class="spacer"></div>
             <div data-feature="joints tab.angle units" class="segmented small" id="unitSeg" aria-label="Angle units">
               <button data-unit="deg">deg</button>
               <button data-unit="rad">rad</button>
             </div>
-            <div class="spacer"></div>
-            <button data-feature="joints tab.zero" class="btn small" id="zeroBtn" title="Move every joint to 0 (or its nearest limit)">Zero</button>
-            <button data-feature="joints tab.random" class="btn small viewer-only" id="randomBtn" title="Random pose within the slider ranges">Random</button>
-            <button data-feature="joints tab.set as home" class="btn small editor-only" id="homeBtn" title="Where the joints are now becomes 0 for all of them. Their limits move along. You can undo this.">Set as home</button>
           </div>
           <input data-feature="joints tab.filter" type="search" id="jointFilter" class="filter" placeholder="Filter joints…" />
           <div class="joint-list" id="jointList"></div>
@@ -411,7 +432,7 @@
             <button type="button" class="btn small" data-step="reset" title="Back to the URDF as it was opened or last saved. You can undo this." disabled>Reset</button>
           </div>
           <div class="lift" data-feature="edit tab.lift onto the ground">
-            <button type="button" class="btn small" data-action="lift" title="Moves the robot up until no part is under the ground. The URDF changes only when you apply it.">Lift onto the ground</button>
+            <button type="button" class="btn small" data-action="lift" title="Moves the chosen part, and what hangs from it, up until nothing of it is under the ground. The URDF changes only when you apply it.">Lift onto the ground<small id="liftWhat"></small></button>
             <p id="groundLeft" hidden><span></span> <button type="button" class="linkish">Put it back</button></p>
             <div id="groundCard" hidden>
               <button type="button" class="card-close" id="groundClose" aria-label="Close and leave it lifted" title="Close and leave it lifted. The URDF stays as it is.">✕</button>
@@ -482,6 +503,14 @@
           <div class="collision-fix editor-only" id="collisionFix" hidden></div>
         </div>
           </section>
+          <section data-feature="check tab.visual and collision" class="check-item">
+            <label class="toggle"><input type="checkbox" id="checkOutside" /><span class="switch"></span><span class="toggle-text">Visual outside of collision<small>where a part sticks out of its collision shape</small></span></label>
+            <div class="check-card" id="outsideCard" hidden>
+              <p id="outsideNote" role="status"></p>
+              <label class="range-field"><span class="range-head"><span>Leave out what’s closer than</span><output id="outsideToleranceOut"></output></span><input type="range" class="dot-range" id="outsideTolerance" min="0" max="20" step="0.5" value="1" /></label>
+              <div class="mass-list" id="outsideList"></div>
+            </div>
+          </section>
           <section data-feature="check tab.masses" class="check-item">
             <label class="toggle"><input type="checkbox" id="showMasses" /><span class="switch"></span><span class="toggle-text">Masses<small>find missing or odd ones</small></span></label>
         <div class="check-card" id="massCard" hidden>
@@ -499,9 +528,9 @@
         </div>
           </section>
           <section data-feature="check tab.3d files" class="check-item">
-          <div data-feature="check tab.wires"><div class="segmented small" id="wireSeg" role="group" aria-label="Draw the robot as"><button type="button" data-wire="off">Solid</button><button type="button" data-wire="plain" title="The edges of the triangles, all in one color">Wires</button><button type="button" data-wire="colors" title="The edges of the triangles, in the colors of the part or of the heat map">Colored wires</button></div></div>
+          <div data-feature="check tab.wires"><div class="segmented small" id="wireSeg" role="group" aria-label="Draw the robot as"><button type="button" data-wire="off">Solid</button><button type="button" data-wire="surface" title="The faces, with the edges of the triangles on them">Faces + wires</button><button type="button" data-wire="colors" title="Only the edges of the triangles">Wires</button><button type="button" data-wire="points" title="Only the corners of the triangles">Points</button></div></div>
           <div data-feature="check tab.triangle heat map">
-            <label class="toggle"><input type="checkbox" id="showDensity" /><span class="switch"></span><span class="toggle-text">Heat map<small>red: many small triangles close together</small></span></label>
+            <label class="toggle"><input type="checkbox" id="showDensity" /><span class="switch"></span><span class="toggle-text">Color by triangle density<small>red: many small triangles close together</small></span></label>
             <div class="heat-legend" id="heatLegend" hidden></div>
           </div>
           </section>
@@ -514,19 +543,21 @@
         </div>
           </section>
           <section data-feature="check tab.simplify" class="check-item editor-only">
-            <button type="button" class="btn small" id="optimizeStart" title="Makes the robot’s STL, Collada and OBJ files smaller and quicker. You see the result before anything is changed.">Optimize all 3D files…</button>
+            <div class="optimize-steps" id="optimizeStart"><strong>All 3D files at once</strong><small>One step at a time. You see the result before anything is changed</small>
+              <button data-feature="check tab.hidden faces" type="button" class="btn small" data-step-of="hidden" title="Finds the triangles inside each part that nobody can see from outside">Delete hidden triangles…</button>
+              <button type="button" class="btn small" data-step-of="simplify" title="Fewer triangles where that can’t be seen">Simplify…</button>
+            </div>
             <div class="check-card" id="optimizeAsk" hidden>
-              <strong>Optimize all 3D files</strong>
-              <label class="check"><input type="checkbox" id="optimizeHidden" checked /><span class="checkbox"></span><span>Delete triangles that can’t be seen from outside their part</span></label>
-              <label class="check"><input type="checkbox" id="optimizeSimplify" checked /><span class="checkbox"></span><span>Simplify</span></label>
+              <strong>Simplify all 3D files</strong>
               <label class="range-field"><span class="range-head"><span>How much it may change</span><output id="optimizeLevelOut"></output></span><input type="range" class="dot-range" id="optimizeLevel" min="0" max="4" step="1" value="1" /></label>
               <div class="card-row"><button type="button" class="btn small btn-primary" id="optimizeGo">Show the result</button><button type="button" class="btn small" id="optimizeNo">Cancel</button></div>
             </div>
             <div class="hidden-busy" id="optimizeBusy" hidden><span id="optimizeDoing" role="status"></span><div class="progress" id="optimizeProgress" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100"><i></i></div><button type="button" class="btn small" id="optimizeStop">Stop</button></div>
             <div class="check-card" id="optimizeFound" hidden>
               <strong id="optimizeTitle" role="status"></strong>
+              <div class="segmented small compare" id="optimizeCompare" role="group" aria-label="Which to show"><button type="button" data-which="before">Original</button><button type="button" data-which="after">After</button></div>
               <p id="optimizeNote"></p>
-              <div class="card-row"><button type="button" class="btn small btn-primary" id="optimizeUse">Use these</button><button type="button" class="btn small hold" id="optimizeCompare">Hold to compare</button><button type="button" class="btn small" id="optimizeCancel">Cancel</button></div>
+              <div class="card-row"><button type="button" class="btn small btn-primary" id="optimizeUse">Use these</button><button type="button" class="btn small" id="optimizeCancel">Cancel</button></div>
               <div class="combine-list" id="optimizeList"></div>
               <p id="optimizeRest"></p>
             </div>

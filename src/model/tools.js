@@ -1,9 +1,10 @@
 // Measuring, aligning and the section view: their buttons and cards over the 3D view.
-import { Align, FaceView, MaterialPick, Measure, SectionView } from '../../vendor/3dview/engine.js';
+import { Align, FaceView, MaterialPick, Measure } from '../../vendor/3dview/engine.js';
+import { setupSection } from './section.js';
 import { $, esc } from '../app/dom.js';
 import { onPage } from '../app/pages.js';
 import { evaluate } from './expression.js';
-import { angleText, decimalsOf, lengthText, onUnits, unitOf, units } from './units.js';
+import { angleText, decimalsOf, fixed, lengthText, onUnits, unitOf, units } from './units.js';
 
 const NAMES = {
   face: () => 'Face',
@@ -22,7 +23,7 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
   const show = (length) => {
     if (!usual()) return lengthText(length, true);
     const v = Math.abs(length) < 5e-6 ? 0 : length; // no "-0.00"
-    return settings.measureMetres ? `${v.toFixed(decimalsOf('length', 4))} m` : `${(v * 1000).toFixed(decimalsOf('length', Math.abs(v) < 0.01 ? 2 : 1))} mm`;
+    return settings.measureMetres ? `${fixed(v, decimalsOf('length', 4))} m` : `${fixed(v * 1000, decimalsOf('length', Math.abs(v) < 0.01 ? 2 : 1))} mm`;
   };
   let last = { picks: [], result: null };
   const measure = new Measure(viewer, {
@@ -34,7 +35,7 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
   });
 
   const listPicks = (picks) => picks.map((p) => `<li>${NAMES[p.type](p, show)} <small>${esc(p.link || '')}</small></li>`).join('');
-  const degrees = (angle) => (units.angle === 'deg' ? angleText(angle) : `${angle.toFixed(decimalsOf('angle', 3))} rad`);
+  const degrees = (angle) => (units.angle === 'deg' ? angleText(angle) : `${fixed(angle, decimalsOf('angle', 3))} rad`);
 
   function render() {
     const { picks, result } = last;
@@ -58,7 +59,7 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
   const tools = { measure: null, align: null, face: new FaceView(viewer, { onDone: () => open(null) }), material: new MaterialPick(viewer, { onPick: onMaterial }) };
   function open(name) {
     if (name) onOpen();
-    if (name && !$('sectionCard').hidden) $('sectionBtn').click();
+    if (name) section.open(false); // what's cut stays cut
     for (const [n, tool] of Object.entries(tools)) if (n !== name) toggle(n, tool, false);
     if (name) toggle(name, tools[name], true);
   }
@@ -87,7 +88,7 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
     if (e.key !== 'Escape' || document.querySelector('.menu.open, dialog[open]')) return; // it closes that
     if (e.target.closest?.('.cm-editor, input:not([type=checkbox], [type=range], #sectionAt), select')) return;
     if (!name) {
-      if (!$('sectionCard').hidden) $('sectionBtn').click();
+      if (section.on) section.off();
       else onEscape();
       return;
     }
@@ -100,7 +101,7 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
   }, true); // before the menus close
   tools.measure = measure;
   for (const b of document.querySelectorAll('.hud-cards .card-close')) {
-    b.addEventListener('click', () => (b.parentElement.id === 'sectionCard' ? $('sectionBtn').click() : open(null)));
+    b.addEventListener('click', () => (b.parentElement.id === 'sectionCard' ? section.open(false) : open(null)));
   }
   // ---- look from: under the corner axes, and it moves along with them ----
   const lookFrom = $('lookFrom'); // kept: it leaves the page with the axes when those are switched
@@ -140,7 +141,7 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
   const showUnits = () => {
     measure.key = align.key = null; // the labels too
     render();
-    showSection();
+    section.render();
   };
   onUnits(showUnits);
 
@@ -200,73 +201,30 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
   $('alignBack').addEventListener('click', () => align.putBack());
   $('alignHome').addEventListener('click', onHome);
 
-  // ---- section view ----
-  const section = new SectionView(viewer, {
-    format: show,
-    onChange(at) {
-      Object.assign(cut, at);
-      showSection();
-    },
-  });
-  const cut = { axis: 'x', at: 0, flip: false };
-  const field = $('sectionAt');
   const unit = () => (usual() ? (settings.measureMetres ? 1 : 1000) : 1 / unitOf('length').size);
-  function showSection() {
-    for (const b of $('sectionAxis').children) b.classList.toggle('active', b.dataset.axis === cut.axis);
-    field.value = +(cut.at * unit()).toFixed(unit() > 100 ? 2 : 5) || 0;
-    $('sectionUnit').textContent = !usual() ? unitOf('length').name : settings.measureMetres ? 'm' : 'mm';
-  }
-  function applySection() {
-    showSection();
-    section.set($('sectionCard').hidden ? null : cut);
-  }
-  function middle() {
-    const [lo, hi] = section.range(cut.axis);
-    cut.at = (lo + hi) / 2;
-  }
-  $('sectionBtn').addEventListener('click', () => {
-    const on = $('sectionCard').hidden;
-    if (on) {
+  const section = setupSection({
+    viewer, robots, settings, saveSettings, toast, format: show,
+    scale: unit,
+    unitName: () => (!usual() ? unitOf('length').name : settings.measureMetres ? 'm' : 'mm'),
+    parse: (text) => evaluate(text, 'length', 1 / unit())[0].value,
+    onOpen() {
       onOpen();
       open(null);
-    }
-    $('sectionCard').hidden = !on;
-    $('sectionBtn').setAttribute('aria-pressed', on);
-    if (on) middle();
-    applySection();
-  });
-  $('sectionAxis').addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    cut.axis = b.dataset.axis;
-    middle();
-    applySection();
-  });
-  field.addEventListener('change', () => {
-    try {
-      if (field.value.trim()) cut.at = evaluate(field.value, 'length', 1 / unit())[0].value;
-    } catch (err) {
-      toast(err.message, true);
-    }
-    applySection();
-  });
-  $('sectionFlip').addEventListener('click', () => {
-    cut.flip = !cut.flip;
-    applySection();
+    },
   });
   const closeAll = () => {
     open(null);
-    if (!$('sectionCard').hidden) $('sectionBtn').click();
+    section.open(false);
   };
-  onPage(closeAll); // not every tool is on both
-  robots.addEventListener('file', closeAll);
-  robots.addEventListener('meshes', () => section.refresh());
-  robots.addEventListener('active', () => {
-    if (!$('alignCard').hidden) open(null); // it's about the other robot
-    if ($('sectionCard').hidden) return;
-    middle();
-    applySection();
+  onPage(() => { // not every tool is on both
+    open(null);
+    section.off();
   });
+  robots.addEventListener('file', () => {
+    open(null);
+    section.off();
+  });
+  robots.addEventListener('active', () => !$('alignCard').hidden && open(null)); // it's about the other robot
 
-  return { update: () => section.update(), measure, align, section, placeLook, closeAll };
+  return { update: () => section.view.update(), measure, align, section: section.view, placeLook, closeAll };
 }

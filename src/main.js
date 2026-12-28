@@ -16,6 +16,7 @@ import { setupKeeping } from './app/keep.js';
 import { Backend, EMPTY_CONFIG } from './app/backend.js';
 import { Tooltip, describe } from './app/tooltip.js';
 import { toast } from './app/toast.js';
+import { setupBranch } from './app/branch.js';
 import { setupMenus } from './app/menus.js';
 import { setupDropdowns } from './app/dropdown.js';
 import { isViewer, onPage, setupPages } from './app/pages.js';
@@ -58,7 +59,6 @@ const viewer = (app.viewer = new Viewer($('viewport'), {
     model.tools.update();
   },
 }));
-viewer.manualMode = settings.manual;
 viewer.setGrid(settings.grid);
 viewer.setNavigation(settings.navigation);
 
@@ -99,7 +99,7 @@ function showTooltip() {
   const exists = pick.kind === 'joint' ? robot.joints.has(pick.name) : robot.links.has(pick.name);
   if (!exists) return tooltip.hide();
   const dragJoint = pick.kind === 'link' ? robot.findDriveJoint(pick.name) : null;
-  if (settings.hoverCard && has('hover card.show')) tooltip.show(describe(pick, robot, { manual: settings.manual, dragJoint }), x, y);
+  if (settings.hoverCard && has('hover card.show')) tooltip.show(describe(pick, robot, { dragJoint }), x, y);
   else tooltip.hide();
   if (robot.entry !== robots.active) return;
   if (pick.kind === 'joint') model.pointAt(robot.joints.get(pick.name).data.child, pick.name);
@@ -235,6 +235,7 @@ async function boot() {
   const adding = setupAddRobots({ robots, viewer, backend, toast, onAdded: () => model.updateEditorChrome(), files: model.files });
   app.keeping = setupKeeping({ backend, robots, toast, restore: adding.restore, flush: model.flush });
   setupMenus();
+  setupBranch({ settings, saveSettings });
   setupDropdowns(document.querySelector('[data-page="edit"]'));
   setupSliderWheel();
   setupViewSettings({ settings, saveSettings, robots, viewer, onViewAxes: () => model.tools.placeLook(), onMarkerScale: () => model.applyEditorTarget(), onPartColors: () => {

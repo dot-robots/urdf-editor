@@ -7,8 +7,8 @@ const LENGTH = { m: [1, 4], cm: [0.01, 2], mm: [0.001, 1], in: [0.0254, 3], ft: 
 const MASS = { kg: 1, g: 0.001, lb: 0.45359237, oz: 0.028349523125 };
 const FORCE = { Nm: [1, 'N·m', 1, 'N'], kgfcm: [0.0980665, 'kgf·cm', 9.80665, 'kgf'], lbfin: [0.1129848290276167, 'lbf·in', 4.4482216152605, 'lbf'] };
 
-/** auto: m, but mm for measurements; kg, but g for light parts. code: also in the code. inCode: units are shown there at all. */
-export const DEFAULT_UNITS = { length: 'auto', angle: 'deg', mass: 'auto', force: 'Nm', code: false, inCode: true, decimals: 'auto' };
+/** auto: m, but mm for measurements; kg, but g for light parts. code: also in the code. inCode: units are shown there at all. zeros: 1.50 stays 1.50. */
+export const DEFAULT_UNITS = { length: 'auto', angle: 'deg', mass: 'auto', force: 'Nm', code: false, inCode: true, decimals: 'auto', zeros: false };
 export const PRESETS = {
   default: { length: 'auto', angle: 'deg', mass: 'auto', force: 'Nm', code: false },
   mm: { length: 'mm', angle: 'deg', mass: 'g', force: 'Nm', code: true },
@@ -97,7 +97,11 @@ export function retyped(kind, raw, typed) {
 }
 
 const withUnit = (text, name) => `${text}${name === '°' ? '' : ' '}${name}`;
-const fixed = (v, digits) => (Math.abs(v) < 0.5 * 10 ** -digits ? 0 : v).toFixed(digits); // no "-0.00"
+/** With so many decimals, and without zeros at the end unless they were asked for. */
+export function fixed(v, digits) {
+  const text = (Math.abs(v) < 0.5 * 10 ** -digits ? 0 : v).toFixed(digits); // no "-0.00"
+  return units.zeros || !digits ? text : text.replace(/\.?0+$/, '');
+}
 
 /** A length to read. small: a measurement, in mm if nothing was chosen. */
 export function lengthText(meters, small = false) {

@@ -1,6 +1,7 @@
 // What's drawn: the bar under the 3D view, its More menu, and the switches in the Check tab.
 import { $ } from './dom.js';
 import { has } from './features.js';
+import { resettable } from './range-reset.js';
 
 // Detail while moving, each twice as fine as the one before.
 const MOVING = ['Fastest', 'Low', 'Medium', 'High', 'Higher', 'Highest', 'Full'];
@@ -54,8 +55,7 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onVi
     saveSettings();
   };
   $('wireSeg').addEventListener('click', ({ target }) => target.dataset.wire && setWire(target.dataset.wire));
-  // Plain wires have no colors: then switching the heat map on would do nothing.
-  $('showDensity').addEventListener('change', (e) => e.target.checked && settings.display.wire === 'plain' && setWire('colors'));
+  if (settings.display.wire === 'plain') settings.display.wire = 'colors'; // saved by an older version
   showWire();
   $('showGrid').checked = settings.grid;
   $('showGrid').addEventListener('change', (e) => {
@@ -70,6 +70,18 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onVi
     saveSettings();
   });
 
+  const setShadows = () => {
+    viewer.key.castShadow = settings.shadows;
+    viewer.shadowsOf = null; // drawn again: the robot may have moved while they were off
+    viewer.redraw();
+  };
+  setShadows();
+  $('showShadows').checked = settings.shadows;
+  $('showShadows').addEventListener('change', (e) => {
+    settings.shadows = e.target.checked;
+    setShadows();
+    saveSettings();
+  });
   viewer.flat = !settings.perspective;
   $('showPerspective').checked = settings.perspective;
   $('showPerspective').addEventListener('change', (e) => {
@@ -78,8 +90,8 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onVi
     saveSettings();
   });
 
-  // A 3D file is shown with its own 0, 0, 0.
-  const worldFrame = () => viewer.setWorldFrame(robots.file ? { visible: true, names: ['origin'], markerScale: 0.5 } : { visible: settings.originAxes, markerScale: settings.display.markerScale });
+  // A 3D file is shown with its own 0, 0, 0, unless it's where it is on the robot.
+  const worldFrame = () => viewer.setWorldFrame(robots.file && !robots.around ? { visible: true, names: ['origin'], markerScale: 0.5 } : { visible: settings.originAxes, markerScale: settings.display.markerScale });
   robots.addEventListener('file', worldFrame);
   $('showWorld').checked = settings.originAxes;
   $('showWorld').addEventListener('change', (e) => {
@@ -121,6 +133,8 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onVi
     saveSettings();
   });
 
+  resettable(opacity, 1, $('opacityOut'));
+
   const moving = $('movingDetail');
   const showMoving = () => {
     const level = MOVING[settings.movingDetail];
@@ -130,9 +144,40 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onVi
   };
   moving.value = settings.movingDetail;
   showMoving();
-  moving.addEventListener('input', () => {
-    settings.movingDetail = Number(moving.value);
+  const setMoving = (level) => {
+    settings.movingDetail = moving.value = level;
     showMoving();
+  };
+  const levelOf = (detail) => (detail === Infinity ? MOVING.length - 1 : Math.round(Math.log2(detail / 75)));
+  let best = levelOf(viewer.advice.detail); // the level that fits this computer and this model
+  const auto = $('movingAuto');
+  auto.checked = settings.movingAuto;
+  const showBest = () => {
+    const mark = $('movingBest');
+    mark.hidden = settings.movingAuto;
+    mark.style.setProperty('--at', best / (MOVING.length - 1));
+    mark.textContent = best === settings.movingDetail ? 'recommended, and set' : 'recommended';
+  };
+  viewer.adviseDetail = (detail) => {
+    best = levelOf(detail);
+    if (settings.movingAuto) {
+      setMoving(best);
+      saveSettings();
+    }
+    showBest();
+  };
+  if (settings.movingAuto) setMoving(best);
+  showBest();
+  auto.addEventListener('change', () => {
+    settings.movingAuto = auto.checked;
+    if (auto.checked) setMoving(best);
+    showBest();
+    saveSettings();
+  });
+  moving.addEventListener('input', () => {
+    settings.movingAuto = auto.checked = false; // it's theirs now
+    setMoving(Number(moving.value));
+    showBest();
     viewer.previewMoving();
     saveSettings();
   });
@@ -149,4 +194,5 @@ export function setupViewSettings({ settings, saveSettings, robots, viewer, onVi
     onMarkerScale();
     saveSettings();
   });
+  resettable(marker, 0, $('markerOut'));
 }

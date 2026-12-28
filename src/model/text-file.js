@@ -9,7 +9,8 @@ import { $, esc } from '../app/dom.js';
 import { has } from '../app/features.js';
 import { saveSettings, settings } from '../app/settings.js';
 import { isXacro } from '../app/files.js';
-import { asText } from '../app/package-files.js';
+import { asText, isImage } from '../app/package-files.js';
+import { bytes } from './debug.js';
 import { themeFor } from './editor.js';
 import { languageOf } from './languages.js';
 
@@ -60,9 +61,26 @@ export function setupTextFile({ robots, files, toast, onShow }) {
     $('fileRevert').hidden = !entry().edited && !timer;
     $('fileNote').hidden = !isXacro(open.path);
   }
+  function picture(upload, path) {
+    close();
+    open = { upload, path };
+    $('urdfPage').classList.add('has-file');
+    $('filePane').hidden = $('fileImage').hidden = false;
+    $('fileHost').hidden = $('fileTable').hidden = $('fileAsTable').hidden = true;
+    head();
+    const { file } = entry();
+    const img = $('fileImg');
+    img.alt = path.split('/').pop();
+    img.onload = () => ($('fileImageNote').textContent = `${img.naturalWidth} × ${img.naturalHeight} px, ${bytes(file.size)}`);
+    img.onerror = () => ($('fileImageNote').textContent = 'This picture can’t be shown.');
+    $('fileImageNote').textContent = '';
+    img.src = open.url = URL.createObjectURL(file);
+    onShow();
+  }
   async function show(path) {
     flush();
     const { upload } = robots.active;
+    if (isImage(path)) return picture(upload, path);
     const text = await read(files.find(upload, path).file).catch(() => null);
     if (text === null) return toast(`${path.split('/').pop()} isn’t a text file, so it can’t be edited here.`, true);
     if (robots.active?.upload !== upload) return undefined;
@@ -93,7 +111,9 @@ export function setupTextFile({ robots, files, toast, onShow }) {
   function close() {
     if (!open) return;
     flush();
-    view.destroy();
+    view?.destroy();
+    if (open.url) URL.revokeObjectURL(open.url);
+    $('fileImage').hidden = true;
     view = open = null;
     $('urdfPage').classList.remove('has-file');
     $('filePane').hidden = true;
@@ -120,7 +140,7 @@ export function setupTextFile({ robots, files, toast, onShow }) {
     path: () => open?.path ?? null,
     /** The file was changed somewhere else, such as a color in it. */
     async changed(upload, path) {
-      if (writing || open?.upload !== upload || open.path !== path) return;
+      if (writing || !view || open?.upload !== upload || open.path !== path) return;
       const text = await read(entry().file);
       if (!open || text === null) return;
       writing = true;

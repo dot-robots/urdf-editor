@@ -5,6 +5,7 @@ import { $, esc } from '../app/dom.js';
 import { typingIn } from '../app/typing.js';
 import { groupBy } from '../app/mesh-colors.js';
 import { partsIn } from './marked.js';
+import { pictureHtml } from './pictures.js';
 import { standard } from './units.js';
 
 const byte = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0');
@@ -77,9 +78,10 @@ export function setupMaterials({ editor, robots, toast, onCombine, onEdit, onAdd
         const { type, filename } = e.model.links.get(u.link)?.visuals[u.index]?.geometry ?? {};
         return type === 'mesh' && e.meshLib.get(filename).value?.ownMaterials;
       });
+      const picture = m.texture && e.meshLib.resolve(m.texture)?.url;
       return `<section class="material${open ? ' open' : ''}" data-key="${esc(m.key)}">
         <button type="button" class="material-head" aria-expanded="${open}">
-          <i style="background: ${m.rgba ? toHex(m.rgba) : 'none'}"></i>
+          <i style="background: ${picture ? `center / cover url('${esc(encodeURI(picture))}')` : m.rgba ? toHex(m.rgba) : 'none'}"></i>
           <span>${esc(m.name || 'No name')}<small${m.defined ? '' : ' class="problem"'}>${m.defined ? (uses ? `${uses} shape${uses > 1 ? 's' : ''}` : 'Not used') : 'Used, but not defined'}</small></span>
         </button>
         ${open ? `<div class="material-body">
@@ -88,6 +90,7 @@ export function setupMaterials({ editor, robots, toast, onCombine, onEdit, onAdd
           ${painted ? '<p class="param-note">The mesh file has colors of its own. A color you pick here goes over them all in this editor, but other programs may still show the file\'s. To change those, see In the 3D files below.</p>' : ''}
           <div class="param"><span>Opacity</span><input type="text" data-field="alpha" aria-label="Opacity, 0 to 1" title="0 is see-through, 1 is solid" value="${m.rgba ? m.rgba[3] : 1}" /></div>
           <div class="param"><span>Texture</span><input type="text" data-field="texture" aria-label="Texture" value="${esc(m.texture)}" placeholder="none" spellcheck="false" autocomplete="off" /></div>
+          ${picture ? pictureHtml({ url: picture }) : ''}
           ${uses ? `<div class="material-uses">${m.uses.map((u, i) => `<button type="button" data-use="${i}">${esc(u.link)}</button>`).join('')}</div>` : ''}
           <button type="button" class="btn small" data-delete ${uses ? 'disabled title="Parts still use it"' : ''}>Delete</button>
         </div>` : ''}

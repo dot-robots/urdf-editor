@@ -36,6 +36,7 @@ export class RobotManager extends EventTarget {
     this.settings = settings; // live reference: { display, respectLimits }
     this.entries = [];
     this.activeId = null;
+    this.around = null; // { key, shape, rest }: only this shape, and how solid the others are (model/isolate.js)
     this.file = null; // the RobotView of a 3D file that's shown instead (model/mesh-file.js)
   }
 
@@ -279,16 +280,48 @@ export class RobotManager extends EventTarget {
   /** Only the robot being edited is in the 3D view, or a 3D file. */
   syncViewer() {
     const solo = this.active;
-    for (const e of this.entries) e.group.visible = e === solo && !this.file;
+    for (const e of this.entries) e.group.visible = e === solo && (!this.file || !!this.around?.rest);
+    if (solo?.view) this.dim(solo);
     const view = this.file || solo?.view;
     this.viewer.setRobots(view ? [view] : []);
+  }
+
+  /** While one shape is isolated (this.around), the others are as faint as was chosen, without markers. */
+  dim(e) {
+    const { view } = e;
+    if (!this.around) {
+      if (!view.dimmed) return;
+      view.dimmed = false;
+      view.setDisplay({ ...this.settings.display });
+      return void view.setShapeLooks(this.canFade ? e.looks : {});
+    }
+    const { key, rest } = this.around;
+    const looks = {};
+    for (const [name, l] of view.model.links) {
+      l.visuals.forEach((_, i) => (looks[`${name} visual ${i}`] = rest));
+      l.collisions.forEach((_, i) => (looks[`${name} collision ${i}`] = 0));
+    }
+    looks[key] = this.file ? 0 : 1; // the file is there itself
+    view.dimmed = true;
+    view.setDisplay({ joints: false, limits: false, frames: false, names: false, connections: false, masses: false, inertias: false });
+    view.setShapeLooks(looks);
+  }
+
+  /** Where the isolated shape is: its Object3D. */
+  get aroundPlace() {
+    const { link, kind, index } = this.around.shape;
+    return this.active.view.links.get(link)[kind].children[index];
+  }
+
+  get canFade() {
+    return has('tabs.check') && has('check tab.shapes'); // else they couldn't be brought back
   }
 
   /** Put the slider values on a view (untouched joints: 0, within limits). */
   applyValues(e, view = e.view) {
     if (!view) return;
     view.respectLimits = this.settings.respectLimits;
-    if (has('tabs.check') && has('check tab.shapes')) view.setShapeLooks(e.looks); // else they couldn't be brought back
+    if (this.canFade && !view.dimmed) view.setShapeLooks(e.looks);
     for (const n of view.values.keys()) view.setValue(n, e.remembered.get(n) ?? 0);
   }
 
@@ -296,6 +329,7 @@ export class RobotManager extends EventTarget {
 
   setDisplay(partial) {
     for (const e of this.entries) e.view?.setDisplay(partial);
+    if (this.around) this.syncViewer(); // no markers there
     for (const key of ['opacity', 'heatKeep', 'heatCells']) if (key in partial) this.file?.setDisplay({ [key]: partial[key] }); // the rest is about robots
   }
 

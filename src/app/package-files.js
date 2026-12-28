@@ -5,6 +5,7 @@ import { keepUpload } from './storage.js';
 const MAX_TEXT = 20e6;
 export const extOf = (path) => (path.match(/\.([^./]+)$/)?.[1] || '').toLowerCase();
 export const isMesh = (path) => /^(stl|dae|obj|glb|gltf|ply|3mf|step|stp|iges|igs|brep|brp)$/.test(extOf(path));
+export const isImage = (path) => /^(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/.test(extOf(path)); // that a browser can show
 const DRAWN = /^(mtl|bin|png|jpe?g|tga|bmp|webp)$/; // what meshes use
 
 /** What a file says, or null if it isn't text that can be written back as it was. */

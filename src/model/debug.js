@@ -1,7 +1,8 @@
 // 3D files and Performance in the Check tab: what the mesh files weigh, and how quickly it all draws.
-import { HEAT_COLORS, robotMeshes } from '../../vendor/3dview/engine.js';
+import { DEFAULT_DISPLAY, HEAT_COLORS, robotMeshes } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
 import { isViewer, onPage } from '../app/pages.js';
+import { resettable } from '../app/range-reset.js';
 
 export const count = (n) => (n < 1000 ? String(n) : n < 999_950 ? `${+(n / 1000).toFixed(n < 9_995 ? 2 : 1)}k` : `${+(n / 1e6).toFixed(2)}M`);
 export const bytes = (n) => (n < 1000 ? `${n} B` : n < 999_500 ? `${+(n / 1000).toPrecision(3)} kB` : `${+(n / 1e6).toPrecision(3)} MB`);
@@ -31,9 +32,8 @@ export function heatLegend(el, view) {
   const { heat } = view || {};
   el.hidden = !view?.display.density;
   if (el.hidden) return;
-  const [scale, sliders, note] = el.children;
+  const [scale, sliders] = el.children;
   scale.hidden = sliders.hidden = !heat;
-  note.hidden = !!heat;
   if (!heat) return;
   const { low, high } = heat;
   const { from, to, rest } = view.display.heatKeep;
@@ -44,6 +44,7 @@ export function heatLegend(el, view) {
   for (const input of el.querySelectorAll('[data-keep]')) {
     const { keep } = input.dataset;
     input.value = view.display.heatKeep[keep];
+    input.showReset?.();
     input.setAttribute('aria-valuetext', texts[keep]);
   }
   scale.classList.toggle('from-over', from + to > 1); // together at the right end, that's the one that can still move
@@ -55,6 +56,7 @@ export function heatLegend(el, view) {
   const fine = sliders.querySelector('[data-cells]');
   const { heatCells } = view.display;
   fine.value = heatCells;
+  fine.showReset();
   fine.nextElementSibling.textContent = heat.cells < heatCells ? `${Math.round(heat.cells)}, the most here` : heatCells;
 }
 
@@ -67,8 +69,8 @@ function setupHeat({ viewer, robots, settings, saveSettings }) {
     const range = (key, name) => `<input type="range" data-keep="${key}" min="0" max="1" step="0.005" aria-label="${name}" title="${name}" />`;
     el.innerHTML = `<div class="heat-scale"><i style="background: linear-gradient(to right, ${HEAT_COLORS.join(', ')})"></i>${range('from', 'Hide what has fewer triangles')}${range('to', 'Hide what has more triangles')}</div>
       <div><div class="heat-ends"></div><label><span>The rest</span><input type="range" class="dot-range" data-keep="rest" min="0" max="1" step="0.01" /><output></output></label>
-        <label title="How many squares the map has along the longest side. More shows smaller details, and takes longer"><span>Resolution</span><input type="range" class="dot-range" data-cells min="64" max="384" step="32" /><output></output></label></div>
-      <p>Not in plain wires: choose colored ones to see it.</p>`;
+        <label title="How many squares the map has along the longest side. More shows smaller details, and takes longer"><span>Resolution</span><input type="range" class="dot-range" data-cells min="64" max="384" step="32" /><output></output></label></div>`;
+    for (const [input, normal] of [[el.querySelector('[data-keep=rest]'), 0], [el.querySelector('[data-cells]'), DEFAULT_DISPLAY.heatCells]]) input.showReset = resettable(input, normal, input.nextElementSibling);
     el.addEventListener('change', ({ target }) => { // once it's let go: it's counted again
       if (!('cells' in target.dataset)) return;
       display.heatCells = Number(target.value);

@@ -14,6 +14,7 @@ pages:                      # with only one of them on, there's no choice at the
 
 top bar:
   robot list: on
+  branch: on                # its name when the page isn't from main
   open: on
   settings: on
   download: on
@@ -39,11 +40,10 @@ tabs:
   check: on
 
 joints tab:
-  control mode: on          # Manual control or Inspect only
   respect limits: on
   resist safety limits: on
   angle units: on
-  zero: on
+  zero: on                  # Home, and ↺ on each joint
   random: on
   set as home: on           # everywhere it is
   filter: on
@@ -61,10 +61,11 @@ edit tab:
 check tab:
   shapes: on                # show, hide or fade each one
   collisions: on
+  visual and collision: on  # where the one is outside of the other
   masses: on
   inertia: on
   3d files: on
-  wires: on                 # in 3D files
+  wires: on                 # and points, in 3D files
   triangle heat map: on     # in 3D files
   simplify: on              # in a 3D file, or all of them at once
   hidden faces: on          # finding and deleting them in a 3D file
@@ -91,6 +92,7 @@ shown in 3d:                # the bar under it, and its More menu
   limits: on
   safety limits: on
   grid: on
+  shadows: on
   world frame: on
   view axes: on
   mesh opacity: on

@@ -12,6 +12,7 @@ export function setupUnits({ settings, saveSettings }) {
     for (const [id, key] of Object.entries(FIELDS)) $(id).value = units[key];
     $('unitCode').checked = units.code;
     $('unitDecimals').value = units.decimals;
+    $('unitZeros').checked = units.zeros;
     $('unitsInCode').checked = units.inCode;
     for (const b of $('unitPresets').children) {
       const on = Object.entries(PRESETS[b.dataset.preset]).every(([k, v]) => units[k] === v);
@@ -41,11 +42,12 @@ export function setupUnits({ settings, saveSettings }) {
     switching = false;
   };
   $('unitDecimals').addEventListener('change', (e) => setAside({ decimals: e.target.value }));
+  $('unitZeros').addEventListener('change', (e) => setAside({ zeros: e.target.checked }));
   $('unitsInCode').addEventListener('change', (e) => setAside({ inCode: e.target.checked }));
   $('unitsOff').addEventListener('click', () => {
     const next = before || PRESETS.urdf;
     before = before ? null : { ...units };
-    for (const key of ['decimals', 'inCode']) delete before?.[key];
+    for (const key of ['decimals', 'inCode', 'zeros']) delete before?.[key];
     setAside(next);
   });
   onUnits(() => {

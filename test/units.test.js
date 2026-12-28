@@ -14,8 +14,8 @@ test('shown in inches, written in meters', () => {
   assert.equal(shown('mass', '0.45359237'), '1');
   assert.equal(unitOf('inertia').name, 'lb·in²');
   assert.equal(valueText('torque', 0.1129848290276167), '1 lbf·in');
-  assert.equal(lengthText(0.0254, true), '1.000 in');
-  assert.deepEqual(fmtJoint({ type: 'prismatic' }, 0.0127), { text: '0.500', unit: 'in' });
+  assert.equal(lengthText(0.0254, true), '1 in');
+  assert.deepEqual(fmtJoint({ type: 'prismatic' }, 0.0127), { text: '0.5', unit: 'in' });
 });
 
 test('typing over numbers changes only the ones that were typed', () => {
@@ -59,4 +59,12 @@ test('what the numbers in the code are', () => {
   assert.equal(kindOf(['axis', 'joint', 'robot'], 'xyz', 'revolute'), undefined);
   assert.equal(kindOf(['mesh', 'geometry', 'visual', 'link', 'robot'], 'scale'), undefined);
   assert.equal(kindOf(['limit', 'joint', 'ros2_control', 'robot'], 'lower', 'revolute'), undefined); // not the robot's own joint
+});
+
+test('zeros at the end only when asked for', () => {
+  const zeros = (on) => (setUnits({ zeros: on, decimals: '2' }), [1.5, 2, 100, 0, -0.001].map((v) => lengthText(v)));
+  assert.deepEqual(zeros(false), ['1.5 m', '2 m', '100 m', '0 m', '0 m']);
+  assert.deepEqual(zeros(true), ['1.50 m', '2.00 m', '100.00 m', '0.00 m', '0.00 m']);
+  setUnits({ decimals: '0' });
+  assert.equal(lengthText(100), '100 m');
 });

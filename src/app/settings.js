@@ -10,8 +10,13 @@ const DEFAULTS = {
   display: { ...DEFAULT_DISPLAY },
   navigation: 'default', // whose mouse controls (NAVIGATION in 3dview)
   movingDetail: 3, // of a model that's too slow to draw: MOVING in view-settings.js
+  movingAuto: true, // that follows how quickly this computer draws; off once it's set by hand
+  sectionSolid: true, // cut parts are filled, as in a mechanical drawing
+  sectionColors: false,
   grid: true,
+  shadows: true,
   perspective: true,
+  showBranch: false, // the branch's name in the top bar, also on main
   hoverCard: false, // what's known of a part, beside the pointer
   originAxes: false, // the world frame, at its origin
   meshInfo: false, // the Mesh files card
@@ -20,7 +25,6 @@ const DEFAULTS = {
   viewAxesAt: [1, 1], // where: see setViewAxes in 3dview
   respectLimits: true,
   resistSoft: true, // sliders resist past the soft limits
-  manual: true,
   collisions: { enabled: false, shapes: 'visual', joined: false }, // see CollisionCheck in 3dview
   snap: { on: false, move: 0.01, turn: Math.PI / 2 }, // the steps of the handle for an origin (model/handle.js): meters, radians
   csvTable: false, // a CSV opens as a table
@@ -47,7 +51,7 @@ export const settings = (() => {
 })();
 
 /** The ones the website keeps too. */
-const PREFERENCES = ['navigation', 'units'];
+const PREFERENCES = ['navigation', 'units', 'showBranch'];
 export const saveSettings = () => storage.setItem(STORE.settings, JSON.stringify(withOwn(settings), HOSTED ? [...PREFERENCES, ...Object.keys(DEFAULT_UNITS)] : undefined));
 
 /** Another tab changed them: call fn with what it has. Without this, the next save here would put the old ones back. */

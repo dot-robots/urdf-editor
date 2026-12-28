@@ -246,6 +246,7 @@ export class ParamsPanel {
     }
     el.classList.toggle('broken', !!entry.parseError);
     this.markHandle(this.handled);
+    this.onShow?.(); // another part, or it changed
   };
 
   isRow = (row, other) => !!other && row.attr === other.attr && JSON.stringify(row.path) === JSON.stringify(other.path);

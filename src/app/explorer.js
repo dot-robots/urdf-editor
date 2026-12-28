@@ -2,7 +2,7 @@
 // other to edit it as text.
 import { $, esc } from './dom.js';
 import { isUrdf, isXacro } from './files.js';
-import { isMesh } from './package-files.js';
+import { isImage, isMesh } from './package-files.js';
 
 /** onUrdf(): back to the robot's own code, onOpen(path), onMesh(path), onText(path); openPath(): the path that's open as text or in 3D */
 export function setupExplorer({ robots, onUrdf, onOpen, onMesh, onText, openPath }) {
@@ -41,7 +41,7 @@ export function setupExplorer({ robots, onUrdf, onOpen, onMesh, onText, openPath
     const packages = new Map(upload.packages.map((p) => [p.dir, p]));
     const file = ({ name, path, edited }) => {
       const robot = isUrdf(path) || isXacro(path) || path === lib.urdfPath;
-      const [kind, does] = robot ? ['open', 'Open as a robot'] : isMesh(path) ? ['mesh', 'Look at this 3D file'] : ['text', 'Edit as text'];
+      const [kind, does] = robot ? ['open', 'Open as a robot'] : isMesh(path) ? ['mesh', 'Look at this 3D file'] : isImage(path) ? ['text', 'Look at this picture'] : ['text', 'Edit as text'];
       return `<div class="file-row"><button type="button" class="file ${path === current ? 'current' : ''} ${robot ? 'robot' : ''}" data-${kind}="${esc(path)}" title="${does}">${esc(name)}${edited ? ' <small>edited</small>' : ''}</button>
         ${isXacro(path) ? `<button type="button" class="file as-text" data-text="${esc(path)}" title="Edit the xacro itself as text" aria-label="Edit ${esc(name)} as text">text</button>` : ''}</div>`;
     };

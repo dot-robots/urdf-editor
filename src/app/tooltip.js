@@ -56,7 +56,7 @@ const hintLine = (html) => (has('hover card.hint') ? `<div class="tt-hint">${htm
  * Tooltip HTML for a picked link / joint / frame.
  * @param {{kind, name, dragging?}} pick
  */
-export function describe(pick, robot, { manual, dragJoint }) {
+export function describe(pick, robot, { dragJoint }) {
   const { model } = robot;
   const worldOf = (obj) => {
     obj.updateWorldMatrix(true, false);
@@ -75,7 +75,7 @@ export function describe(pick, robot, { manual, dragJoint }) {
     if (vis.length === 1) geom = geomSummary(vis[0].geometry);
     else if (vis.length > 1) geom = `${vis.length} visuals<br>${vis.slice(0, 4).map((v) => geomSummary(v.geometry)).join('<br>')}${vis.length > 4 ? '<br>…' : ''}`;
     const inertial = link.inertial;
-    const hint = manual && dragJoint ? `Drag to move <b>${esc(dragJoint)}</b> · Alt-drag to orbit · click to ${isViewer() ? 'select' : 'edit'}` : isViewer() ? 'Click to select' : 'Click to show in the editor';
+    const hint = dragJoint ? `Drag to move <b>${esc(dragJoint)}</b> · Alt-drag to orbit · click to ${isViewer() ? 'select' : 'edit'}` : isViewer() ? 'Click to select' : 'Click to show in the editor';
     return (
       head('link', pick.name, pick.collision ? 'link · collision' : 'link') +
       rows('link', [
@@ -109,7 +109,7 @@ export function describe(pick, robot, { manual, dragJoint }) {
       ? [j.limit.effort !== null && valueText(kinds.effort, j.limit.effort), j.limit.velocity !== null && valueText(kinds.speed, j.limit.velocity)].filter(Boolean).join(' · ')
       : null;
     let hint = isViewer() ? 'Click to select' : 'Click to show in the editor';
-    if (movable && manual) hint = j.mimic ? `Drag or scroll to move (drives <b>${esc(j.mimic.joint)}</b>) · click to ${isViewer() ? 'select' : 'edit'}` : `Drag or scroll to move (Shift: fine) · Alt-drag to orbit · click to ${isViewer() ? 'select' : 'edit'}`;
+    if (movable) hint = j.mimic ? `Drag or scroll to move (drives <b>${esc(j.mimic.joint)}</b>) · click to ${isViewer() ? 'select' : 'edit'}` : `Drag or scroll to move (Shift: fine) · Alt-drag to orbit · click to ${isViewer() ? 'select' : 'edit'}`;
     if (pick.dragging) hint = 'Dragging…';
     return (
       head('joint', pick.name, j.type) +
@@ -134,7 +134,7 @@ export function describe(pick, robot, { manual, dragJoint }) {
   const pose = robot.poseOf(link.obj);
   const pj = model.parentJoint.get(pick.name);
   const parent = pj ? model.joints.get(pj).parent : null;
-  const scrolls = manual && pj && MOVABLE_TYPES.has(model.joints.get(pj).type);
+  const scrolls = pj && MOVABLE_TYPES.has(model.joints.get(pj).type);
   return (
     head('frame', pick.name, 'frame') +
     rows('frame', [

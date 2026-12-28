@@ -5,7 +5,7 @@ displays, is the [viewer](https://github.com/dot-robots/viewer), a separate tool
 
 ## Two pages
 The switch at the top, or `#viewer` and `#editor` in the address. They share what's open: the robot, its edits and its pose.
-- **Viewer:** look at a robot and move it. A large 3D view, joints, the TF tree, measuring, **Section**, and
+- **Viewer:** look at a robot and move it. A large 3D view, joints, the TF tree, measuring and sections, and
   **Performance** (in the **Check** tab). Nothing there changes the URDF.
 - **Editor:** everything that does: the code and the other files, the Edit, TF tree and Materials tabs, **Align**, **Set as home**, saving and downloading.
   Click a part in the viewer, and the editor opens at its code.
@@ -23,20 +23,20 @@ The switch at the top, or `#viewer` and `#editor` in the address. They share wha
   (center-of-mass marker), `<link>`, `<joint>` (axis + limits drawn on top, and the part it
   moves), or a top-level `<material>` (every visual using it). Click anything in 3D to
   jump to its definition.
-- **Several URDFs open:** pick one in the drop-down at the top; `×` closes it (the file
-  stays on disk). The list is saved, so they open every time anyone opens the editor.
+- **Several URDFs open:** **Robots**, over the code, lists them: click one to show it, `✕` closes it (the file
+  stays on disk). The viewer has a drop-down at the top. The list is saved, so they open every time anyone opens the editor.
 - **Full-color 3D view** of any URDF: box / cylinder / sphere / capsule primitives and
   STL, Collada (`.dae`), OBJ, glTF, PLY and 3MF meshes, with URDF materials, textures and the meshes' own colors.
 
 **Joints**
-- **Manual control:** a slider and number box for every joint (mimic joints follow), or
+- A slider and number box for every joint (mimic joints follow), or
   **drag the robot with the mouse**. Grabbing a link moves the nearest movable joint above it.
   Scrolling over a joint marker (or its frame axes) steps that joint instead of zooming.
 - **Position & limit markers:** arcs for revolute joints, rings for continuous, tracks for
   prismatic. The hovered/dragged joint is drawn on top of the meshes. With **Part colors** on, each joint is half in the
   color of its parent link and half, where its axis points, in its child's. Its card in the **Joints** and **Edit** tabs is split the same way: parent top left, child bottom right.
 - Point at a part in 3D and it's marked in the side panel's open tab. **Details card**, under **More**, shows more about it beside the pointer.
-- **↺** beside a joint that isn't at 0 puts just that one back; **Zero** does it for all of them.
+- **↺** beside a joint that isn't at 0 puts just that one back; **Home** does it for all of them.
 - **Respect joint limits** checkbox. Out-of-range values turn red.
 - **Safety controller:** soft limits are amber on the 3D marker and the slider, with the gains below it.
   **More → Safety limits** (under the 3D view) hides all of it. With **Resist past safety limits**, a slider sticks at the
@@ -81,23 +81,30 @@ and neither can those of a robot opened by its path. Combining the same colors i
 
 **Opening one 3D file:** right-click its mesh in the 3D view, click it in the file list, or choose **Look at the 3D file** in the Edit tab.
 
-**Simplifying a 3D file:** open one and choose **Simplify…**. The 3D view shows it with fewer triangles, and holding **Hold to compare** shows
-the original. The slider goes from **Safest** to **Smallest**; at **Looks the same**, where it starts, the difference can hardly be found even up close. It
+**One part by itself:** right-click it and choose **Isolate**. The rest of the robot hides, or goes faint with the slider on the card, and
+the side panel is only about that part's 3D file. Esc or **Show everything** brings the rest back.
+
+**Visual and collision:** an open 3D file has a checkbox that shows the part's collision shape with it (or the visual one with a collision file), and
+marks red where the visual shape is outside of it. For the whole robot it's **Visual outside of collision** in the **Check** tab.
+
+**Simplifying a 3D file:** open one and choose **Simplify…**. The 3D view shows it with fewer triangles. **Original** and **Simplified** switch
+between the two, for as long as you like: turn it and look closely. The wires that go are red on the original. The slider goes from **Safest** to **Smallest**; at **Looks the same**, where it starts, the difference can hardly be found even up close. It
 goes by the shape, the shading, the colors and the pictures, so flat areas lose the most triangles. Nothing changes until you choose **Use this**, and undo brings the
 original back, also after a reload. Delete hidden triangles first if it has them. It works for STL, Collada and OBJ.
 
-**All 3D files at once:** **Optimize all 3D files…** in the **Check** tab does both of these for every STL, Collada and OBJ file the robot uses. The whole
-robot then shows the result, with a list of the files: untick what should stay, hold to compare, and choose **Use these**. One undo brings them all back.
+**All 3D files at once:** the **Check** tab has both of these as steps of their own, for every STL, Collada and OBJ file the robot uses: do either
+first, or only one. The whole robot then shows the result, with a list of the files: untick what should stay, switch between **Original** and **After**,
+and choose **Use these**. One undo brings them all back.
 Hidden means hidden inside its own part, not behind another one, as joints move. Looking for those takes a while without a graphics card.
 
 **Deleting hidden triangles:** open a 3D file and choose **Find hidden triangles**. It looks at the part from 400 sides; what can't be
-seen from any of them turns red (red wires with **Wires** on). **See through the rest** makes the part faint, so you can see the ones inside. Nothing changes until you choose **Delete**, and
+seen from any of them turns red (red wires with **Wires** on), and **Without them** shows how it looks once they're gone. **See through the rest** makes the part faint, so you can see the ones inside. Nothing changes until you choose **Delete**, and
 undo brings it back. The panel then has the file size and the number of triangles beside the original's. The slider adds what can barely be seen, such as through a screw hole. It works for STL, Collada and OBJ.
 
 **File names in the code:** in `<mesh filename="">` and `<texture filename="">` the robot's own files are suggested as you type, written the way
 the URDF does it (`package://…` or relative). `Ctrl+Space` shows all of them.
 
-**Other files:** click one in the list over the code. Meshes you add later are listed there too. Text files can be edited, and a 3D file opens in the 3D view instead of the
+**Other files:** click one in the list over the code. Pictures are shown there. Meshes you add later are listed there too. Text files can be edited, and a 3D file opens in the 3D view instead of the
 robot: the side panel then has its origin, size, triangles, colors and the parts that use it, and **‹ Robot** or Esc goes back (also from **Look at the 3D file** in the Edit tab). The common kinds in a ROS package have colored code
 (XML, YAML, Python, C++, CMake, JSON, shell, Markdown…). A CSV has a **Table** button. A URDF or xacro
 opens as a robot; **text** beside a xacro edits the xacro itself. Changed files are kept with the robot and are in the download.
@@ -114,10 +121,14 @@ Over the 3D view:
   little as they can and within their limits, and keep what was lined up before. **Set as home** then
   makes it the new 0. Only joints move: parts that are fixed to each other stay as they are.
   In **Align**, click a selection in the card to replace it with the next thing you click, × to unselect it, or click it again in 3D.
-- **Lift onto the ground** (Edit tab): moves the robot up until no part is under the ground. Apply it to the URDF, put it back,
+- **Lift onto the ground** (Edit tab): moves the part that's chosen there up, with what hangs from it, until nothing of it is under the ground.
+  With the first part or **All parts** chosen that's the whole robot; the button says which. Apply it to the URDF, put it back,
   or close the card to leave it lifted on the screen only: you can go on editing, and the URDF doesn't get the lift.
 - **Section:** cuts through the robot across X, Y or Z. Click a face to put the plane on it,
-  at any angle, and drag the plane: it snaps to the parts' frames. What's cut is filled in.
+  at any angle, and drag the plane: it snaps to the parts' frames.
+  Add as many cuts as you like: the card lists them, to switch on and off or delete. Closing the card leaves the robot cut, and the button stays
+  black as long as anything is; double-click it, or press Esc, to switch all cuts off. **Show parts as solid** fills what's cut, as in a mechanical
+  drawing, and **Color cut faces by part** tells the parts apart there.
 - **World frame** (under **More**) shows the origin; **View axes** shows the world's directions in a corner, and can be dragged anywhere.
 
 **Check** tab:
@@ -130,12 +141,12 @@ Over the 3D view:
   over 12,000 kg/m³). Type a new mass in the list to change it.
 - **Inertia** draws a box for each part that is as heavy and as hard to turn: it should be about as big as the part. It points out
   inertias that are missing, impossible or far off.
-- **3D files** lists each file's triangles, size, memory and load time, and points out the ones that are slow. **Heat map** colors
-  the parts by how close together their triangles are: red is where a mesh is too detailed. **Wires** draws only the edges of the
-  triangles, so you can see into a part; **Colored wires** keep the part's colors, or the heat map's. Both are for the whole robot,
-  and in a 3D file's panel for just that file. Drag the two lines on the color bar
+- **3D files** lists each file's triangles, size, memory and load time, and points out the ones that are slow. **Color by triangle
+  density** colors the parts by how close together their triangles are: red is where a mesh is too detailed. **Faces + wires** draws the edges of
+  the triangles on the parts, **Wires** only the edges and **Points** only the corners, each in the parts' colors or by triangle density.
+  Both are for the whole robot, and in a 3D file's panel for just that file. Drag the two lines on the color bar
   to see only the colors between them; **The rest** leaves the others faint.
-  **Resolution** under the heat map makes it finer; the colors keep meaning the same number of triangles per cm².
+  **Resolution** makes the colors finer; the colors keep meaning the same number of triangles per cm².
 - **Performance** shows the frame rate and what's behind it.
 
 **Sliders:** move the pointer onto one and scroll to move it (Shift: fine). One that only passes under the
@@ -144,6 +155,7 @@ keeps turning, bring the pointer back and the thumb is under it again.
 
 **Big robots:** when drawing is slow, detailed meshes are drawn simpler while something moves. **Detail while moving**, under **More** in the bar
 below the 3D view, sets how simple, up to full detail; it shows you as you move it.
+With **Auto** on it follows how quickly your computer draws. Once you move it yourself it stays there, and a mark shows what's recommended.
 
 **Set as home** (Joints tab, or for one joint in the Edit tab): where the joints are now becomes 0. The
 origins, limits, soft limits and mimic offsets change so that nothing else does.
@@ -260,11 +272,11 @@ the same name under **Settings → Pages → Custom domain** and turn on **Enfor
 
 | Action | Mouse / key |
 | --- | --- |
-| Orbit | left-drag on the background (or anywhere in *Inspect only* mode, or Alt-drag) |
+| Orbit | left-drag on the background (or anywhere with Alt) |
 | Pan | right-drag |
 | Zoom | scroll |
-| Move a joint (*Manual control*) | left-drag a link or a joint marker |
-| Step a joint (*Manual control*) | scroll over its joint marker or frame axes (2° a notch, Shift: 0.2°) |
+| Move a joint | left-drag a link or a joint marker |
+| Step a joint | scroll over its joint marker or frame axes (2° a notch, Shift: 0.2°) |
 | Jump to code | click a link, joint or frame |
 | Edit every part in one list | **All parts** in the drop-down of the **Edit** tab |
 | Jump to a value in the code | click its field or section in the **Edit** tab |

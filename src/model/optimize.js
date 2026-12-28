@@ -1,4 +1,4 @@
-// All 3D files of a robot at once: without the triangles nobody can see, and simplified. The whole robot shows the result before anything is changed.
+// All 3D files of a robot at once: without the triangles nobody can see, or simplified, one step at a time. The whole robot shows the result before anything is changed.
 import { HiddenFaces, MeshLibrary, RobotView, parseURDF, robotMeshes } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
 import { canCut, triangleKey } from '../app/mesh-faces.js';
@@ -7,12 +7,13 @@ import { changeMesh, moveBar } from '../app/mesh-work.js';
 import { extOf, meshNames } from '../app/package-files.js';
 import { isViewer, onPage } from '../app/pages.js';
 import { bytes } from './debug.js';
-import { holdToCompare } from './simplify.js';
+import { resettable } from '../app/range-reset.js';
+import { redWires, setupCompare } from './compare.js';
 
 /** onPreview(on): the robot is shown with other files, or not any more. onEdit([{ path, content }]): change them, resolves when they're drawn. */
 export function setupOptimize({ robots, toast, onPreview, onEdit }) {
-  const NONE = { asked: false, e: null, own: null, results: null, running: null };
-  let now = { ...NONE }; // asked: the choices are open. e: the robot. own: its MeshLibrary. results: [{ path, names, file, before, after, was, use }]. running: AbortController
+  const NONE = { step: null, asked: false, e: null, own: null, results: null, running: null };
+  let now = { ...NONE }; // step: 'hidden' or 'simplify'. asked: the choices are open. original: that's what is shown. gone: the red wires on it. e: the robot. own: its MeshLibrary. results: [{ path, names, file, before, after, was, use }]. running: AbortController
   const number = (n) => n.toLocaleString('en');
   const level = $('optimizeLevel');
 
@@ -25,8 +26,6 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
     if (busy) $('optimizeDoing').textContent = busy;
     $('optimizeLevelOut').textContent = LEVELS[level.value].name;
     level.setAttribute('aria-valuetext', LEVELS[level.value].name);
-    level.closest('label').hidden = !$('optimizeSimplify').checked;
-    $('optimizeGo').disabled = !$('optimizeHidden').checked && !$('optimizeSimplify').checked;
     if (results) totals();
   }
   function totals() {
@@ -34,24 +33,33 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
     const sum = (of) => used.reduce((n, r) => n + of(r), 0);
     const [before, after] = [sum((r) => r.before), sum((r) => r.after)];
     $('optimizeTitle').textContent = used.length ? `${number(after)} triangles instead of ${number(before)} (−${Math.round(100 - (100 * after) / before)}%)` : 'Nothing is chosen';
-    $('optimizeNote').textContent = used.length ? `${bytes(sum((r) => r.file.size))} instead of ${bytes(sum((r) => r.was))}. This is how the robot would look. Hold Compare to see it as it is, and untick what should stay.` : 'Tick the files to change.';
-    $('optimizeUse').disabled = $('optimizeCompare').disabled = !used.length;
+    $('optimizeNote').textContent = used.length ? `${bytes(sum((r) => r.file.size))} instead of ${bytes(sum((r) => r.was))}. This is how the robot would look. In the original, the wires that go are red. Untick what should stay.` : 'Tick the files to change.';
+    $('optimizeUse').disabled = !used.length;
   }
 
   /** Draws the robot with the results that are ticked (all: with none). Files that stay aren't read again. */
   function draw(original = false) {
+    const mine = now;
     const { e, own, results, made } = now;
-    const used = original ? [] : results.filter((r) => r.use);
-    if (!used.length) e.meshLib = own;
-    else {
+    const used = results.filter((r) => r.use);
+    now.original = original;
+    now.gone?.dispose();
+    now.gone = null;
+    let changed = null;
+    if (used.length) {
       const paths = new Map(used.map((r) => [r.lower, r.file]));
-      e.meshLib = Object.assign(new MeshLibrary(), {
+      changed = Object.assign(new MeshLibrary(), {
         packages: own.packages, urdfPath: own.urdfPath,
         files: own.files.map((f) => (paths.has(f.lower) ? { ...f, file: paths.get(f.lower) } : f)),
         cache: new Map([...own.cache].map(([key, entry]) => [key, paths.has(key.slice(5)) ? made.cache.get(key) : entry])),
       });
     }
+    e.meshLib = (!original && changed) || own;
     robots.rebuild(e);
+    if (!original || !changed) return;
+    const { view } = e;
+    const still = () => now === mine && mine.original && e.view === view;
+    redWires(view, changed, still).then((gone) => (mine.gone = gone)).catch((err) => still() && toast(`What goes can’t be marked: ${err.message}.`, true));
   }
 
   /** What's hidden in one file: the keys of its triangles. */
@@ -71,10 +79,11 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
 
   async function run() {
     const e = robots.active;
-    const mine = { asked: true, e, own: e.meshLib, results: null, running: new AbortController(), made: new MeshLibrary() };
+    const { step } = now;
+    const mine = { step, asked: true, e, own: e.meshLib, results: null, running: new AbortController(), made: new MeshLibrary() };
     now = mine;
     const { signal } = mine.running;
-    const [cutHidden, simplify, settings] = [$('optimizeHidden').checked, $('optimizeSimplify').checked, LEVELS[level.value]];
+    const settings = LEVELS[level.value];
     const files = new Map(); // path -> { path, lower, file, names }
     for (const name of meshNames(e.model)) {
       const rec = mine.own.fileOf(name);
@@ -98,17 +107,15 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
         const ext = extOf(f.path);
         let out = null;
         try {
-          if (cutHidden) {
+          if (step === 'hidden') {
             say('looking for hidden triangles');
-            const keys = await hiddenIn(f.names[0], mine.own, { signal, onProgress: (v) => bar(v * 0.6) });
+            const keys = await hiddenIn(f.names[0], mine.own, { signal, onProgress: (v) => bar(v * 0.8) });
             signal.throwIfAborted();
-            if (keys.size) ({ out } = await changeMesh({ ext, data: new Uint8Array(await f.old.arrayBuffer()), keys }, { signal, onProgress: (v) => bar(0.6 + v * 0.15) }));
-          }
-          if (simplify) {
+            if (keys.size) ({ out } = await changeMesh({ ext, data: new Uint8Array(await f.old.arrayBuffer()), keys }, { signal, onProgress: (v) => bar(0.8 + v * 0.2) }));
+          } else {
             say('simplifying');
             bar(0.95, Math.max(300, f.old.size / 10_000)); // about 10 MB a second
-            // A copy: the worker takes what it's given, and this may turn out no better.
-            const less = await changeMesh({ ext, data: out ? out.slice() : new Uint8Array(await f.old.arrayBuffer()), level: settings }, { signal, onProgress: () => {} });
+            const less = await changeMesh({ ext, data: new Uint8Array(await f.old.arrayBuffer()), level: settings }, { signal, onProgress: () => {} });
             if (less.after < less.before) ({ out } = less);
           }
         } catch (err) {
@@ -123,7 +130,7 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
       if (problems.length) toast(`Not everything could be done. ${problems.join('. ')}.`, true);
       if (!changed.length) {
         stop();
-        return problems.length ? undefined : toast('Nothing to gain: no triangles are hidden or to spare.');
+        return problems.length ? undefined : toast(step === 'hidden' ? 'No triangles are hidden: everything can be seen from outside.' : 'Nothing to gain: no triangles to spare.');
       }
       // The page stands still while each is read.
       render('Drawing the robot…');
@@ -141,6 +148,7 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
       const same = all.length - mine.results.length;
       $('optimizeRest').textContent = [same && `${same} with nothing to gain`, kinds && `${kinds} of another kind, or not loaded`].filter(Boolean).join(', ').replace(/^(.)/, 'Not in the list: $1');
       $('optimizeList').innerHTML = mine.results.map((r) => `<label class="check"><input type="checkbox" checked /><span class="checkbox"></span><span>${esc(r.path.split('/').pop())}<small>${number(r.after)} triangles, was ${number(r.before)} (−${Math.round(100 - (100 * r.after) / r.before)}%) · ${bytes(r.file.size)}, was ${bytes(r.was)}</small></span></label>`).join('');
+      compare('after');
       draw();
       render();
     } catch (err) {
@@ -153,8 +161,9 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
 
   /** Ends it, with the robot as it was. Returns if there was something to end. */
   function stop() {
-    const { asked, e, own, results, running } = now;
+    const { asked, e, own, results, running, gone } = now;
     if (!asked) return false;
+    gone?.dispose();
     now = { ...NONE };
     running?.abort();
     render();
@@ -166,26 +175,29 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
     return true;
   }
 
-  $('optimizeStart').addEventListener('click', () => {
+  $('optimizeStart').addEventListener('click', ({ target }) => {
+    const step = target.dataset.stepOf;
+    if (!step) return undefined;
     const e = robots.active;
     if (!e?.model || !meshNames(e.model).length) return toast('This robot has no 3D files.', true);
     if (!e.upload) return toast('To change its 3D files, open the robot from its files or its folder.', true);
     if (!meshNames(e.model).some((n) => canCut(extOf(e.meshLib.fileOf(n)?.path || '')))) return toast('Only STL, Collada (.dae) and OBJ files can be made smaller, and this robot has none that are opened.', true);
-    now = { ...NONE, asked: true };
-    return render();
+    now = { ...NONE, step, asked: true };
+    return step === 'hidden' ? run() : render(); // nothing to choose
   });
-  for (const id of ['optimizeHidden', 'optimizeSimplify']) $(id).addEventListener('change', () => render());
+  resettable(level, level.value, $('optimizeLevelOut'));
   level.addEventListener('input', () => render());
   $('optimizeGo').addEventListener('click', run);
   for (const id of ['optimizeNo', 'optimizeStop', 'optimizeCancel']) $(id).addEventListener('click', stop);
   $('optimizeList').addEventListener('change', () => {
     [...$('optimizeList').querySelectorAll('input')].forEach((input, i) => (now.results[i].use = input.checked));
     totals();
-    draw();
+    draw(now.original);
   });
-  holdToCompare($('optimizeCompare'), (on) => now.results && draw(on));
+  const compare = setupCompare($('optimizeCompare'), (before) => now.results && draw(before));
   $('optimizeUse').addEventListener('click', async () => {
-    const { e, own, results } = now;
+    const { e, own, results, gone } = now;
+    gone?.dispose();
     const used = results.filter((r) => r.use);
     const sum = (of) => bytes(used.reduce((n, r) => n + of(r), 0));
     now = { ...NONE };

@@ -1,5 +1,6 @@
 import { MOVABLE_TYPES, jointLimits, softLimits } from '../../vendor/3dview/engine.js';
 import { esc } from '../app/dom.js';
+import { glideTo } from '../app/glide.js';
 import { has } from '../app/features.js';
 import { fmtJoint, jointKinds, jointText, parsed, unitOf } from './units.js';
 import { pulledTo, resisted } from './resist.js';
@@ -71,7 +72,7 @@ export class JointPanel {
     this.collisions = new Map(); // joint name -> [{ a, b, from, to }]: see CollisionCheck in 3dview
     this.rows = new Map();
     this.robot = null;
-    this.settings = { respectLimits: true, manual: true, resistSoft: true, filter: '' };
+    this.settings = { respectLimits: true, resistSoft: true, filter: '' };
     this.hot = null;
     this.pull = null; // the slider being dragged against its soft limits
     window.addEventListener('pointermove', (e) => {
@@ -90,7 +91,6 @@ export class JointPanel {
 
   setSettings(partial) {
     Object.assign(this.settings, partial);
-    this.listEl.closest('.joints-card')?.classList.toggle('inspect-mode', !this.settings.manual);
     if ('filter' in partial) this.applyFilter();
     for (const name of this.rows.keys()) this.updateRow(name, true);
   }
@@ -215,7 +215,7 @@ export class JointPanel {
           <button class="joint-name" data-name="${esc(j.name)}" data-find="joint" title="${esc(j.name)}: click to select it">${esc(j.name)}</button>
           <span class="joint-type ${j.type}" title="${j.type}">${TYPE_SHORT[j.type] || j.type}</span>
           <span class="warn-badge" title="Outside the joint limits">!</span>
-          ${controllable && has('joints tab.zero') ? `<button type="button" class="joint-zero" title="Back to 0" aria-label="Zero ${esc(j.name)}">↺</button>` : ''}
+          ${controllable && has('joints tab.zero') ? `<button type="button" class="joint-zero" title="Back to 0" aria-label="Home ${esc(j.name)}">↺</button>` : ''}
           <input class="joint-value" type="text" spellcheck="false" autocomplete="off" aria-label="${esc(j.name)} value" />
           <span class="joint-unit"></span>
         </div>
@@ -316,7 +316,6 @@ export class JointPanel {
     if (!r || !this.robot) return;
     const { joint: j, slider, input, row } = r;
     const { respectLimits } = this.settings;
-    const { manual } = this.settings;
     const raw = this.robot.getValue(name);
     // Continuous joints (wheels) can spin forever: show the angle within ±180°.
     const v = j.type === 'continuous' ? wrapped(raw) : raw;
@@ -336,11 +335,11 @@ export class JointPanel {
     const f = fmtJoint(j, v);
     if (document.activeElement !== input) input.value = f.text;
     row.querySelector('.joint-unit').textContent = f.unit;
-    input.disabled = !manual || !r.controllable;
+    input.disabled = !r.controllable;
     const zero = row.querySelector('.joint-zero');
     if (zero) {
       const [lo, hi] = sliderRange(j, respectLimits); // 0 may be outside: then it's as near as it gets
-      zero.classList.toggle('away', manual && Math.abs(v - Math.min(hi, Math.max(lo, 0))) > 1e-6);
+      zero.classList.toggle('away', Math.abs(v - Math.min(hi, Math.max(lo, 0))) > 1e-6);
     }
 
     if (slider) {
@@ -348,7 +347,7 @@ export class JointPanel {
       if (rerange) {
         slider.min = lo;
         slider.max = hi;
-        slider.disabled = !manual || !r.controllable || hi - lo < 1e-12;
+        slider.disabled = !r.controllable || hi - lo < 1e-12;
         r.span = hi - lo;
         const lim = jointLimits(j);
         const hits = this.collisions.get(name) || [];
@@ -366,7 +365,7 @@ export class JointPanel {
         row.querySelector('.mid').textContent = mid;
       }
       slider.value = v;
-      if (!rerange) slider.disabled = !manual || !r.controllable || !(r.span > 1e-12);
+      if (!rerange) slider.disabled = !r.controllable || !(r.span > 1e-12);
     }
   }
 
@@ -378,6 +377,7 @@ export class JointPanel {
   }
 
   scrollTo(name) {
-    this.rows.get(name)?.row.scrollIntoView({ block: 'nearest' });
+    const row = this.rows.get(name)?.row;
+    if (row) glideTo(row);
   }
 }

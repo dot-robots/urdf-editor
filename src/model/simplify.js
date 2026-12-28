@@ -1,38 +1,23 @@
-// Fewer triangles for a 3D file that look the same: the 3D view shows the result, and holding a button the original, before anything is changed.
+// Fewer triangles for a 3D file that look the same: the 3D view shows the result, or the original with what goes in red, before anything is changed.
 import { $ } from '../app/dom.js';
 import { canCut } from '../app/mesh-faces.js';
 import { LEVELS } from '../app/mesh-simplify.js';
 import { changeMesh, moveBar } from '../app/mesh-work.js';
 import { extOf } from '../app/package-files.js';
+import { resettable } from '../app/range-reset.js';
+import { setupCompare } from './compare.js';
 import { bytes } from './debug.js';
-
-/** onHold(on): with the mouse, a finger, or the space bar or Enter. */
-export function holdToCompare(button, onHold) {
-  const hold = (on) => {
-    if (button.classList.contains('active') === on) return;
-    button.classList.toggle('active', on);
-    button.textContent = on ? 'This is the original' : 'Hold to compare';
-    onHold(on);
-  };
-  button.addEventListener('pointerdown', (e) => {
-    button.setPointerCapture(e.pointerId);
-    hold(true);
-  });
-  for (const type of ['pointerup', 'pointercancel', 'blur']) button.addEventListener(type, () => hold(false));
-  button.addEventListener('contextmenu', (e) => e.preventDefault()); // a long press on a touchscreen
-  button.addEventListener('keydown', (e) => [' ', 'Enter'].includes(e.key) && (e.preventDefault(), hold(true)));
-  button.addEventListener('keyup', () => hold(false));
-}
 
 /**
  * current(): { ms: how long it took to load, file: { path, file } or null } of the 3D file that's open. onPreview(content or null): draw it like this,
- * resolves when it's drawn. onCompare(on): draw the original meanwhile. onLook(): it starts or ends. onEdit(path, content): change the file.
+ * resolves when it's drawn. onCompare(on): draw the original instead. onLook(): it starts or ends. onEdit(path, content): change the file.
  */
 export function setupSimplify({ toast, current, onPreview, onCompare, onLook, onEdit }) {
   let running = null; // AbortController, from the start to the end of it
   let result = null; // { out, before, after }
   const level = $('simplifyLevel');
-  const usual = level.value;
+  const normal = level.value;
+  const compare = setupCompare($('simplifyCompare'), (before) => running && onCompare(before));
   const number = (n) => n.toLocaleString('en');
   const progress = (value, ms) => moveBar($('simplifyProgress'), value, ms);
 
@@ -47,8 +32,9 @@ export function setupSimplify({ toast, current, onPreview, onCompare, onLook, on
     const { out, before, after } = result;
     const less = after < before;
     $('simplifyTitle').textContent = less ? `${number(after)} triangles instead of ${number(before)} (−${Math.round(100 - (100 * after) / before)}%)` : 'It has no triangles to spare';
-    $('simplifyNote').textContent = less ? `The file would be ${bytes(out.length)} instead of ${bytes(current().file.file.size)}. This is how it would look. Turn it and look closely, and hold Compare to see the original.` : 'Move the slider if it may look a little different.';
-    $('simplifyApply').disabled = $('simplifyCompare').disabled = !less;
+    $('simplifyNote').textContent = less ? `The file would be ${bytes(out.length)} instead of ${bytes(current().file.file.size)}. This is how it would look. Turn it and look closely. In the original, the wires that go are red.` : 'Move the slider if it may look a little different.';
+    $('simplifyApply').disabled = !less;
+    $('simplifyCompare').hidden = !less;
   }
 
   async function run() {
@@ -70,6 +56,7 @@ export function setupSimplify({ toast, current, onPreview, onCompare, onLook, on
       await onPreview(done.after < done.before ? done.out : null);
       if (running !== mine) return;
       result = done;
+      compare('after');
       render();
     } catch (err) {
       if (running !== mine) return; // stopped
@@ -83,7 +70,8 @@ export function setupSimplify({ toast, current, onPreview, onCompare, onLook, on
     if (!running) return false;
     running.abort();
     running = result = null;
-    level.value = usual;
+    level.value = normal;
+    showReset();
     render();
     onPreview(null);
     onLook();
@@ -97,13 +85,12 @@ export function setupSimplify({ toast, current, onPreview, onCompare, onLook, on
     run();
     return onLook();
   });
+  const showReset = resettable(level, normal, $('simplifyLevelOut'));
   level.addEventListener('input', () => {
     $('simplifyLevelOut').textContent = LEVELS[level.value].name;
   });
   level.addEventListener('change', run);
   for (const id of ['simplifyStop', 'simplifyCancel']) $(id).addEventListener('click', stop);
-
-  holdToCompare($('simplifyCompare'), (on) => running && onCompare(on));
 
   $('simplifyApply').addEventListener('click', async () => {
     const { file: { path, file } } = current();

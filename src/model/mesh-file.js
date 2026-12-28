@@ -5,6 +5,8 @@ import { has } from '../app/features.js';
 import { extOf } from '../app/package-files.js';
 import { isViewer, onPage } from '../app/pages.js';
 import { bytes, comparedTo, heatLegend, meshHints } from './debug.js';
+import { redWires } from './compare.js';
+import { setupPartner } from './partner.js';
 import { setupHiddenFaces } from './hidden-faces.js';
 import { setupSimplify } from './simplify.js';
 import { angleText, lengthText, onUnits } from './units.js';
@@ -14,6 +16,7 @@ const KINDS = { stl: 'STL', dae: 'Collada', obj: 'OBJ', gltf: 'glTF', glb: 'glTF
 /** onCode({ link, kind, index }): show where it's used. onText(path). onShow(filename or null). onReady(): it's drawn. onPreview(on): it's shown simplified, or not any more. onEdit(path, content): change it */
 export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText, onShow, onReady, onEdit, onPreview }) {
   const group = viewer.addGroup('file');
+  const marks = viewer.addGroup('file marks'); // what has its place in the world already
   let wire = 'off';
   let shown = null; // { filename, use, view, entry, scale, look, framed, preview: a MeshLibrary with it simplified, comparing }
   let before = null; // where the camera was
@@ -32,6 +35,25 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
     return out;
   }
 
+  /** Its bounds as the file has them, also when it's shown where it is on the robot. */
+  function inItsOwn(view) {
+    const [position, quaternion] = [group.position.clone(), group.quaternion.clone()];
+    group.position.setScalar(0);
+    group.quaternion.identity();
+    const box = view.visualBounds();
+    group.position.copy(position);
+    group.quaternion.copy(quaternion);
+    group.updateMatrixWorld(true);
+    return box;
+  }
+  function place() {
+    group.position.setScalar(0);
+    group.quaternion.identity();
+    if (!robots.around) return;
+    const o = robots.aroundPlace;
+    o.updateWorldMatrix(true, false);
+    o.matrixWorld.decompose(group.position, group.quaternion, group.scale.clone());
+  }
   function details() {
     if (!shown) return;
     const { filename, view, scale } = shown;
@@ -50,7 +72,7 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
     const { preview } = shown;
     if (file && !file.edited && !(preview && view.meshLib === preview)) file.originalTriangles ??= info.triangles; // kept with it, to compare with once it's changed
     const uses = usesOf(filename);
-    const box = view.visualBounds();
+    const box = inItsOwn(view);
     const real = ['x', 'y', 'z'].map((k) => [box.min[k], box.max[k]]);
     const size = real.map(([a, b]) => b - a);
     const middle = real.map(([a, b]) => (a + b) / 2);
@@ -89,8 +111,12 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
     return { scale, color: value && !value.ownMaterials && !value.geometry?.hasColors && color ? color : null };
   }
   /** Draws it, also again when it was changed. */
-  function build() {
-    hidden.stop();
+  function build(keep = false) { // keep: only another look at what's being decided about
+    if (!keep) hidden.stop();
+    partner.clear();
+    shown.gone?.dispose();
+    shown.gone = null;
+    place();
     let drawn;
     shown.drawn = new Promise((resolve) => (drawn = resolve));
     const { filename, view: old } = shown;
@@ -113,8 +139,12 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
       if (!shown.framed) viewer.frame(true);
       shown.framed = true;
       details();
+      partner.render();
       onReady();
       drawn();
+      if (!shown.comparing || !shown.preview) return undefined;
+      const still = () => shown?.view === view;
+      redWires(view, shown.preview, still).then((gone) => still() && (shown.gone = gone)).catch((err) => still() && toast(`What goes can’t be marked: ${err.message}.`, true));
     });
   }
 
@@ -126,6 +156,7 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
     }
     hidden.stop();
     simplify.stop();
+    shown?.gone?.dispose();
     shown?.view.dispose();
     shown = { filename, use };
     document.documentElement.dataset.meshOpen = '';
@@ -142,6 +173,8 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
     if (!shown) return;
     hidden.stop();
     simplify.stop();
+    partner.clear();
+    shown.gone?.dispose();
     shown.view.dispose();
     shown = robots.file = null;
     robots.syncViewer();
@@ -173,7 +206,7 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
       b.setAttribute('aria-pressed', b.dataset.wire === wire);
     }
     // What's to be deleted is red: the rest has no other colors then, and is faint if asked for.
-    const { on } = hidden;
+    const on = hidden.on && !hidden.without;
     $('hiddenTool').classList.toggle('off', simplify.on); // one at a time
     $('simplifyTool').classList.toggle('off', hidden.busy);
     hidden.wires = wire !== 'off';
@@ -187,27 +220,33 @@ export function setupMeshFile({ viewer, robots, settings, toast, onCode, onText,
       onPreview(simplify.on);
       draw(wire);
     },
-    onPreview(content) {
-      if (!content && !shown.preview) return undefined;
-      if (content) {
-        // With the robot's other files, as it may use an .mtl or pictures.
-        const { files, packages, urdfPath } = robots.active.meshLib;
-        shown.preview = Object.assign(new MeshLibrary(), { files: [...files], packages, urdfPath });
-        const { path } = robots.active.meshLib.fileOf(shown.filename);
-        shown.preview.addFiles([{ path, file: new File([content], path.split('/').pop()) }]);
-      } else shown.preview = null;
-      shown.comparing = false;
-      build();
-      return shown.drawn;
-    },
+    onPreview: (content) => preview(content),
     onCompare(on) {
       shown.comparing = on;
       build();
     },
   });
-  const hidden = setupHiddenFaces({ group, toast, onEdit, onLook: () => draw(wire), current: () => ({ view: shown.view, ms: shown.entry.ms || 0, file: opened() }) });
+  /** content: of the file as it could be, or null for as it is */
+  function preview(content, keep) {
+    if (!content && !shown?.preview) return undefined;
+    if (content) {
+      // With the robot's other files, as it may use an .mtl or pictures.
+      const { files, packages, urdfPath } = robots.active.meshLib;
+      shown.preview = Object.assign(new MeshLibrary(), { files: [...files], packages, urdfPath });
+      const { path } = robots.active.meshLib.fileOf(shown.filename);
+      shown.preview.addFiles([{ path, file: new File([content], path.split('/').pop()) }]);
+    } else shown.preview = null;
+    shown.comparing = false;
+    build(keep);
+    return shown.drawn;
+  }
+  const partner = setupPartner({ viewer, robots, group, use: () => shown.use || usesOf(shown.filename)[0] });
+  const hidden = setupHiddenFaces({ group: marks, toast, onEdit, onPreview: (content) => preview(content, true), onLook() {
+    onPreview(hidden.without);
+    draw(wire);
+  }, current: () => ({ view: shown.view, ms: shown.entry.ms || 0, file: opened() }) });
   $('meshWire').addEventListener('click', ({ target }) => target.dataset.wire && draw(target.dataset.wire));
-  $('meshHeat').addEventListener('change', (e) => draw(e.target.checked && wire === 'plain' ? 'colors' : wire));
+  $('meshHeat').addEventListener('change', () => draw(wire));
   draw(wire);
   for (const id of ['meshClose', 'meshBack']) $(id).addEventListener('click', close);
   $('meshFacts').addEventListener('click', (e) => {

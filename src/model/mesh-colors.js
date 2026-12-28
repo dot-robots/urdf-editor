@@ -9,6 +9,7 @@ import { extOf } from '../app/package-files.js';
 import { typingIn } from '../app/typing.js';
 import { indexOfColor, ownHex, partsIn } from './marked.js';
 import { COMMON, fromHex, toHex } from './materials.js';
+import { pictureHtml, picturesOf } from './pictures.js';
 
 /** onEdit([{ path, content }]): change files, onMesh(filename), onPick(link), onFileColors(uses): take the URDF's colors off, onMark(key): outline what it's on, or null */
 export function setupMeshColors({ robots, settings, toast, onEdit, onMesh, onPick, onFileColors, onMark }) {
@@ -19,6 +20,7 @@ export function setupMeshColors({ robots, settings, toast, onEdit, onMesh, onPic
   let current = null; // the one that's open: 'filename#i'
   let html = '';
   let groups = [];
+  let tries = 0;
 
   /** { path, file, colors, write }: the file the colors are in, which for OBJ is its .mtl. Or null. */
   async function look(lib, rec) {
@@ -62,7 +64,9 @@ export function setupMeshColors({ robots, settings, toast, onEdit, onMesh, onPic
       const content = rec ? contentOf(e, rec) : null;
       if (content === undefined) waiting = true;
       const colors = content?.colors.map((c) => ({ ...c, hex: c.rgba && toHex(c.rgba) })) || loadedColors(value);
-      if (colors.length) out.push({ filename, uses, content, colors });
+      const { found, loading } = picturesOf(value);
+      if (loading && tries++ < 20) setTimeout(render, 500); // they come after the shapes
+      if (colors.length) out.push({ filename, uses, content, colors: colors.map((c) => (c.picture ? { ...c, image: found.get(c.name) } : c)) });
     }
     return waiting ? null : out;
   }
@@ -83,9 +87,9 @@ export function setupMeshColors({ robots, settings, toast, onEdit, onMesh, onPic
         ${g.colors.map((c, i) => {
           const key = `${g.filename}#${i}`;
           const open = key === current;
-          return `<div class="material${open ? ' open' : ''}" data-key="${esc(key)}"><button type="button" class="material-head" aria-expanded="${open}"><i style="background: ${c.hex || 'none'}"></i>
+          return `<div class="material${open ? ' open' : ''}" data-key="${esc(key)}"><button type="button" class="material-head" aria-expanded="${open}"><i style="background: ${c.image ? `center / cover url(${c.image.url})` : c.hex || 'none'}"></i>
             <span>${esc(c.name || c.hex || 'No name')}${c.picture ? '<small>With a picture on it</small>' : ''}</span></button>
-            ${!open ? '' : `<div class="material-body">${g.content?.canRename ? `<div class="param"><span>Name</span><input type="text" data-field="name" aria-label="Name" value="${esc(c.name)}" spellcheck="false" autocomplete="off" /></div>` : ''}${g.content && c.hex
+            ${!open ? '' : `<div class="material-body">${c.image ? pictureHtml(c.image) : ''}${g.content?.canRename ? `<div class="param"><span>Name</span><input type="text" data-field="name" aria-label="Name" value="${esc(c.name)}" spellcheck="false" autocomplete="off" /></div>` : ''}${g.content && c.hex
               ? '<div class="param picker-row"><span>Color</span><div class="color-picker"></div></div><p class="param-note">This changes the 3D file, so other programs show it too. It’s in your download.</p>'
               : `<p class="param-note">${g.content ? 'This is a picture, not a color.' : 'It can’t be changed in this file from here.'} A material in the URDF gives the whole part one color.</p>`}
               <div class="material-uses">${g.uses.map((u) => `<button type="button" data-link="${esc(u.link)}">${esc(u.link)}</button>`).join('')}</div></div>`}</div>`;

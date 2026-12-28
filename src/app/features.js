@@ -6,7 +6,7 @@ import { parseYAML } from '../../vendor/3dview/engine.js';
 const SHOWN = {
   joints: ['display.joints'], frames: ['display.frames'], names: ['display.names'], lines: ['display.connections'],
   'collision shapes': ['display.collision'], links: ['display.links'], 'part colors': ['display.partColors'], limits: ['display.limits'],
-  'safety limits': ['display.softLimits'], grid: ['grid'], 'world frame': ['originAxes'], 'view axes': ['viewAxes'],
+  'safety limits': ['display.softLimits'], grid: ['grid'], shadows: ['shadows'], 'world frame': ['originAxes'], 'view axes': ['viewAxes'],
   'mesh opacity': ['display.opacity', 1], 'marker size': ['display.markerScale', 1],
   'detail while moving': ['movingDetail', 3],
 };
@@ -20,7 +20,6 @@ const FORCED = [
   ['display.density', false, 'tabs.check', 'check tab.3d files', 'check tab.triangle heat map'],
   ['display.wire', 'off', 'tabs.check', 'check tab.3d files', 'check tab.wires'],
   ['performance', false, 'tabs.check', 'check tab.performance'],
-  ['manual', true, 'joints tab.control mode'],
   ['respectLimits', true, 'joints tab.respect limits'],
   ['resistSoft', true, 'joints tab.resist safety limits'],
   ['editorCollapsed', true, 'panels.code'],
@@ -28,13 +27,13 @@ const FORCED = [
 /** Every name there is, by group. */
 export const NAMES = {
   pages: ['viewer', 'editor'],
-  'top bar': ['robot list', 'open', 'settings', 'download'],
+  'top bar': ['robot list', 'branch', 'open', 'settings', 'download'],
   settings: ['units', 'decimals', 'mouse controls', 'dark mode', 'perspective'],
   panels: ['code', 'files', 'csv table', 'save'],
   tabs: ['joints', 'edit', 'tf tree', 'materials', 'check'],
-  'joints tab': ['control mode', 'respect limits', 'resist safety limits', 'angle units', 'zero', 'random', 'set as home', 'filter'],
+  'joints tab': ['respect limits', 'resist safety limits', 'angle units', 'zero', 'random', 'set as home', 'filter'],
   'edit tab': ['handles', 'joint', 'safety controller', 'mimic', 'mass and inertia', 'visual shapes', 'collision shapes', 'lift onto the ground'],
-  'check tab': ['shapes', 'collisions', 'masses', 'inertia', '3d files', 'wires', 'triangle heat map', 'simplify', 'hidden faces', 'performance'],
+  'check tab': ['shapes', 'collisions', 'visual and collision', 'masses', 'inertia', '3d files', 'wires', 'triangle heat map', 'simplify', 'hidden faces', 'performance'],
   tools: ['measure', 'align', 'section', 'look at a face', 'material', 'fit', 'look from', 'shortcuts'],
   'shown in 3d': Object.keys(SHOWN),
   'hover card': ['show', 'hint'],
@@ -43,6 +42,7 @@ export const NAMES = {
   'hover card.frame': ['parent frame', 'position', 'orientation', 'in world', 'root frame'],
   decimals: ['length', 'angle', 'mass', 'inertia', 'torque', 'force', 'speed'],
 };
+const GONE = new Set(['joints tab.control mode']); // in files made before, without a problem
 const WORDS = { on: true, yes: true, true: true, off: false, no: false, false: false };
 
 let values = new Map(); // 'group.name' -> what's in the file
@@ -62,6 +62,7 @@ export function readFeatures(text) {
       const path = [...at, key.trim().toLowerCase().replace(/[\s_-]+/g, ' ').replace('colour', 'color').replace('centre', 'center')].join('.'); // British in files made before
       const value = typeof raw === 'string' ? WORDS[raw.trim().toLowerCase()] ?? raw.trim().toLowerCase() : raw;
       const inside = under(path);
+      if (GONE.has(path)) continue;
       if (!inside.length && !known.has(path)) problems.push(`there is nothing called “${path.replaceAll('.', ' → ')}”`);
       else if (raw === null) continue; // nothing after the colon
       else if (inside.length && typeof raw === 'object' && !Array.isArray(raw)) read(raw, path.split('.'));

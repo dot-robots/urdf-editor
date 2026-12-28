@@ -1,5 +1,6 @@
 // The TF tree tab: every link's frame under the one it's attached to, with the joint between them.
 // Drag a link onto another to attach it there, or to the left to move it out of the ones it's in.
+import { glideTo } from '../app/glide.js';
 import { esc } from '../app/dom.js';
 
 export class TfTree {
@@ -122,6 +123,6 @@ export class TfTree {
     this.hot?.classList.remove('hot');
     this.hot = row;
     row?.classList.add('hot');
-    row?.scrollIntoView({ block: 'nearest' });
+    if (row) glideTo(row);
   }
 }
