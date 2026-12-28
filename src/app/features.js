@@ -33,7 +33,7 @@ export const NAMES = {
   tabs: ['joints', 'edit', 'tf tree', 'materials', 'check'],
   'joints tab': ['respect limits', 'resist safety limits', 'angle units', 'zero', 'random', 'set as home', 'filter'],
   'edit tab': ['handles', 'joint', 'safety controller', 'mimic', 'mass and inertia', 'visual shapes', 'collision shapes', 'lift onto the ground'],
-  'check tab': ['shapes', 'collisions', 'visual and collision', 'masses', 'inertia', '3d files', 'wires', 'triangle heat map', 'simplify', 'hidden faces', 'performance'],
+  'check tab': ['shapes', 'collisions', 'limits from collisions', 'visual and collision', 'masses', 'inertia', '3d files', 'wires', 'triangle heat map', 'simplify', 'hidden faces', 'performance'],
   tools: ['measure', 'align', 'section', 'look at a face', 'material', 'fit', 'look from', 'shortcuts'],
   'shown in 3d': Object.keys(SHOWN),
   'hover card': ['show', 'hint'],

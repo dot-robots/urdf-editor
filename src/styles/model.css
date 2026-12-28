@@ -371,10 +371,10 @@ select.in-part-color { box-shadow: inset 5px 0 var(--part); }
 :is(.collision-card, .check-card) .segmented { margin-bottom: 8px; }
 .collision-list { display: flex; flex-direction: column; margin: 8px -6px 0; max-height: 24vh; overflow: auto; }
 .collision-list:empty { display: none; }
-.collision-list button { flex: none; border: 0; border-radius: 8px; background: none; padding: 6px 8px 3px; text-align: left; font-weight: 700; overflow-wrap: anywhere; }
-.collision-list button span { color: var(--red); }
-.collision-list button:hover { background: var(--surface-2); }
-.collision-list button.current { background: var(--red-soft); }
+.collision-list > div { display: flex; align-items: center; gap: 6px; flex: none; } .collision-list [data-pair] { flex: 1; min-width: 0; border: 0; border-radius: 8px; background: none; padding: 6px 8px 3px; text-align: left; font-weight: 700; overflow-wrap: anywhere; }
+.collision-list [data-pair] span { color: var(--red); }
+.collision-list [data-pair]:hover { background: var(--surface-2); }
+.collision-list [data-pair].current { background: var(--red-soft); }
 .collision-fix { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
 .collision-fix label { display: flex; align-items: center; gap: 8px; }
 .collision-fix select { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px 3px; background: var(--surface-2); color: var(--ink); }
@@ -569,3 +569,10 @@ div.same-colors { padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; 
 @media (max-width: 480px) { #branchName { display: none; } .branch-menu, .changes-menu { margin-left: 2px; } :is(.branch-menu, .changes-menu) .btn { padding-inline: 8px; } }
 @media (max-width: 960px) { .brand-sub, .brand-divider, .topbar .wide-only { display: none; } }
 @media (max-width: 480px) { .topbar { gap: 2px; } .topbar .btn { padding-inline: 8px; } .topbar .pages a { padding-inline: 5px; } }
+
+#limitTool .check { margin: 6px 0; } #limitTool progress { width: 100%; accent-color: var(--red); } #limitNote { margin: 8px 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); } .limit-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.limit-row { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); } #limitTool .limit-row .check { margin: 0; } .limit-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .limit-row > .btn { flex: none; }
+.limit-name { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: inherit; text-align: left; cursor: pointer; } .limit-row :is(small, em) { display: block; font-size: 12px; font-style: normal; line-height: 1.4; } .limit-row em { color: var(--ink-3); } .limit-row b { color: var(--red); } .limit-row em.odd { color: var(--amber); }
+#limitTool summary small { display: block; }
+.ignored-pairs { margin-top: 8px; font-size: 12px; } .ignored-pairs summary { cursor: pointer; } .ignored-pairs div div { display: flex; align-items: center; gap: 6px; margin-top: 6px; } .ignored-pairs div div span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.limit-ignore { border: 0; background: none; padding: 0 2px; font: inherit; color: var(--red); text-decoration: underline; cursor: pointer; }

@@ -19901,7 +19901,8 @@ var mj = class {
 		this.viewer = e, this.rangeOf = r, this.onRanges = i, this.ranges = /* @__PURE__ */ new Map(), this.onChange = t, this.onSettled = n, this.options = {
 			enabled: !1,
 			shapes: "visual",
-			joined: !1
+			joined: !1,
+			ignores: () => !1
 		}, this.pairs = [], this.group = new J(), this.group.name = "collisions", e.scene.add(this.group), this.volumeMaterial = new Ef({
 			color: uj,
 			emissive: 7995392,
@@ -19964,6 +19965,10 @@ var mj = class {
 		let [n, r] = [this.body.get(e), this.body.get(t)];
 		return n === r || this.next(n) === r || this.next(r) === n;
 	}
+	leavesOut(e, t) {
+		let { joined: n, ignores: r } = this.options;
+		return !n && this.areJoined(e, t) || r(e, t) || r(t, e);
+	}
 	place() {
 		this.view.root.updateWorldMatrix(!0, !0);
 		for (let e of this.shapes.values()) for (let t of e) t.place();
@@ -19973,7 +19978,7 @@ var mj = class {
 		let e = [...this.shapes], t = [];
 		for (let n = 0; n < e.length; n++) for (let r = n + 1; r < e.length; r++) {
 			let [[i, a], [o, s]] = [e[n], e[r]];
-			if (!this.options.joined && this.areJoined(i, o)) continue;
+			if (this.leavesOut(i, o)) continue;
 			let c = a.flatMap((e) => s.filter((t) => e.overlaps(t)).map((t) => [e, t]));
 			c.length && t.push({
 				a: i,
@@ -20089,7 +20094,7 @@ var mj = class {
 			for (let i = t.parentJoint.get(n); i; i = t.parentJoint.get(t.joints.get(i).parent)) this.view.resolveMimic(i).master === e && r.push(i);
 			return [n, r.join("\n")];
 		})), r = [...this.shapes];
-		return r.flatMap(([e, t], i) => r.slice(i + 1).filter(([t]) => n.get(e) !== n.get(t) && (this.options.joined || !this.areJoined(e, t))).map(([n, r]) => ({
+		return r.flatMap(([e, t], i) => r.slice(i + 1).filter(([t]) => n.get(e) !== n.get(t) && !this.leavesOut(e, t)).map(([n, r]) => ({
 			a: e,
 			b: n,
 			as: t,

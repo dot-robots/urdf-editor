@@ -32,7 +32,7 @@ The switch at the top, or `#viewer` and `#editor` in the address. They share wha
 - A slider and number box for every joint (mimic joints follow), or
   **drag the robot with the mouse**. Grabbing a link moves the nearest movable joint above it.
   Scrolling over a joint marker (or its frame axes) steps that joint instead of zooming.
-- **Position & limit markers:** arcs for revolute joints, rings for continuous, tracks for
+- **Position & limit markers** (off at first: **Joints** under the 3D view, and **Limits** under **More**): arcs for revolute joints, rings for continuous, tracks for
   prismatic. The hovered/dragged joint is drawn on top of the meshes. With **Part colors** on, each joint is half in the
   color of its parent link and half, where its axis points, in its child's. Its card in the **Joints** and **Edit** tabs is split the same way: parent top left, child bottom right.
 - Point at a part in 3D and it's marked in the side panel's open tab, but not while you turn the view. Click it, and the panel and the code go to it. **Details card**, under **More**, shows more about it beside the pointer.
@@ -83,6 +83,15 @@ and neither can those of a robot opened by its path. Combining the same colors i
 
 **One part by itself:** right-click it and choose **Isolate**. The rest of the robot hides, or goes faint with the slider on the card, and
 the side panel is only about that part's 3D file. Esc or **Show everything** brings the rest back.
+
+**Ignore** beside a colliding pair lets those two parts overlap, wherever the joints are: for a shaft in a bearing, for example. It's for the
+two whole parts, so they aren't checked against each other anywhere else either. **Ignored pairs** below brings them back. It counts for the limits too, and is
+kept with the open robot, not in the URDF.
+
+**Limits from collisions** (**Check** tab, editor page): finds how far joints can go before parts touch, with the visual or the collision
+shapes, and writes that as their limits: for one joint, the ticked ones or all. Each joint is moved by itself, with the others where they are,
+so two joints together can still make parts touch. There's no margin in it. Parts that overlap at the start are left out, and listed. Limits only
+get tighter, unless it may look past the ones there are. Soft limits are kept within the new ones.
 
 **Visual and collision:** an open 3D file has a checkbox that shows the part's collision shape with it (or the visual one with a collision file), and
 marks red where the visual shape is outside of it. For the whole robot it's **Visual outside of collision** in the **Check** tab.

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fingerprint } from '../src/app/keep.js';
 
 globalThis.window = new EventTarget();
 const { setupKeeping } = await import('../src/app/keep.js');
@@ -74,4 +75,9 @@ test('nothing is saved over a list that was not read, and a failed save is done 
   server.down = false;
   await q.keeping.check();
   assert.deepEqual(texts(server.robots), { a: '2' });
+});
+
+test('hiding a shape or ignoring a pair is something to keep', () => {
+  assert.notEqual(fingerprint({ text: 'a' }), fingerprint({ text: 'a', looks: { 'arm visual 0': 0 } }));
+  assert.notEqual(fingerprint({ text: 'a' }), fingerprint({ text: 'a', ignored: [['shaft', 'bearing']] }));
 });

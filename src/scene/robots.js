@@ -105,6 +105,7 @@ export class RobotManager extends EventTarget {
       diskMtime: 0, // of the file as it is
       meshLib: meshLib || new MeshLibrary(),
       remembered: new Map(Object.entries(def.joints || {})), // joint values set with the sliders
+      ignored: def.ignored || [], // [a, b]: links that may overlap, see model/collisions.js
       looks: def.looks || {}, // shapes with an opacity of their own: see model/shapes.js
     };
     this.entries.push(e);
@@ -136,6 +137,8 @@ export class RobotManager extends EventTarget {
     const same = def.text === (e.source === 'inline' ? e.text : undefined) && def.path === (e.path ?? undefined) && def.draft === (e.dirty ? e.text : undefined);
     e.remembered = new Map(Object.entries(def.joints || {}));
     e.looks = def.looks || {};
+    e.ignored = def.ignored || [];
+    if (e === this.active) this.emit('ignored');
     e.name = def.name;
     if (same) {
       this.applyValues(e);
@@ -353,6 +356,7 @@ export class RobotManager extends EventTarget {
       urdfPath: e.meshLib.urdfPath || undefined,
       joints: Object.keys(joints).length ? joints : undefined,
       looks: Object.keys(e.looks).length ? e.looks : undefined,
+      ignored: e.ignored.length ? e.ignored : undefined,
     };
   }
 }

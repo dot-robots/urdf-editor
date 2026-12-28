@@ -7,7 +7,7 @@ import { HOSTED, SETTINGS, storage } from './storage.js';
 export const STORE = { settings: SETTINGS, legacyUrdf: 'dot-viewer:urdf', history: 'dot-urdf-editor:history' };
 
 const DEFAULTS = {
-  display: { ...DEFAULT_DISPLAY },
+  display: { ...DEFAULT_DISPLAY, joints: false, limits: false },
   navigation: 'default', // whose mouse controls (NAVIGATION in 3dview)
   movingDetail: 3, // of a model that's too slow to draw: MOVING in view-settings.js
   movingAuto: true, // that follows how quickly this computer draws; off once it's set by hand
@@ -26,6 +26,7 @@ const DEFAULTS = {
   respectLimits: true,
   resistSoft: true, // sliders resist past the soft limits
   collisions: { enabled: false, shapes: 'visual', joined: false }, // see CollisionCheck in 3dview
+  autoLimits: { shapes: 'visual', joined: false, past: false }, // model/limits.js
   snap: { on: false, move: 0.01, turn: Math.PI / 2 }, // the steps of the handle for an origin (model/handle.js): meters, radians
   csvTable: false, // a CSV opens as a table
   picks: { measure: 'any', align: 'face', face: 'face' }, // what a click picks with each tool: PICK_MODES in 3dview

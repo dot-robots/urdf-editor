@@ -20,6 +20,7 @@ import { setupOptimize } from './optimize.js';
 import { setupTextFile } from './text-file.js';
 import { SAMPLES } from '../samples/index.js';
 import { setupCollisions } from './collisions.js';
+import { setupLimits } from './limits.js';
 import { setupDebug } from './debug.js';
 import { createEditor } from './editor.js';
 import { fileNames } from './file-names.js';
@@ -887,6 +888,8 @@ export function createModel(app) {
       toast(`${joint}: ${side} limit ${was} → ${value}. Undo in the code with Ctrl+Z.`);
     },
   });
+
+  setupLimits({ robots, settings, saveSettings, onEdit: applyEdits, onPick: (joint) => reveal('joint', joint) });
 
   // ---- saving -------------------------------------------------------------------------------------------
   async function saveRobot(e) {

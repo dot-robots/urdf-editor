@@ -4,6 +4,16 @@ import { $, esc } from '../app/dom.js';
 import { sliderRange } from './joints.js';
 import { jointText } from './units.js';
 
+/** Is this pair of links in the list, in either order? */
+export const isIgnored = (list, a, b) => list.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+/** Let two links overlap from now on, wherever they are, or not anymore. Kept with the robot; the URDF has no place for it. */
+export function ignorePair(robots, a, b, on) {
+  const e = robots.active;
+  e.ignored = [...e.ignored.filter((p) => !isIgnored([p], a, b)), ...(on ? [[a, b]] : [])];
+  robots.emit('ignored');
+  robots.emit('save');
+}
+
 /** onSetLimit(joint, 'lower'|'upper', value); onRanges(ranges): where each joint makes parts collide (see CollisionCheck in 3dview) */
 export function setupCollisions({ viewer, robots, settings, saveSettings, onSetLimit, onRanges }) {
   const options = settings.collisions;
@@ -17,6 +27,7 @@ export function setupCollisions({ viewer, robots, settings, saveSettings, onSetL
     rangeOf: (joint) => sliderRange(viewer.robot.joints.get(joint).data, settings.respectLimits),
     onRanges: () => onRanges(check.ranges),
   });
+  check.set({ ignores: (a, b) => isIgnored(robots.active?.ignored || [], a, b) });
   const keyOf = (p) => `${p.a}|${p.b}`;
   const current = () => check.pairs.find((p) => keyOf(p) === selected) || check.pairs[0];
 
@@ -29,9 +40,17 @@ export function setupCollisions({ viewer, robots, settings, saveSettings, onSetL
     $('clashCount').textContent = n;
     $('clashCount').hidden = !n || !options.enabled;
     const pair = current();
-    $('collisionList').innerHTML = pairs.map((p) => `<button type="button" class="${p === pair ? 'current' : ''}" data-pair="${esc(keyOf(p))}" title="Look at it">${esc(p.a)} <span>↔</span> ${esc(p.b)}</button>`).join('');
+    $('collisionList').innerHTML = pairs.map((p) => `<div><button type="button" class="${p === pair ? 'current' : ''}" data-pair="${esc(keyOf(p))}" title="Look at it">${esc(p.a)} <span>↔</span> ${esc(p.b)}</button><button type="button" class="btn small" data-ignore="${esc(keyOf(p))}" title="These two parts may overlap, wherever the joints are">Ignore</button></div>`).join('');
+    renderIgnored();
     $('collisionFix').hidden = !pair || !still;
     if (pair && still) renderFix(pair);
+  }
+
+  function renderIgnored() {
+    const ignored = robots.active?.ignored || [];
+    $('ignoredPairs').hidden = !ignored.length;
+    $('ignoredCount').textContent = ignored.length;
+    $('ignoredList').innerHTML = ignored.map(([a, b], i) => `<div><span>${esc(a)} ↔ ${esc(b)}</span><button type="button" class="btn small" data-at="${i}" title="Check these two again">Check again</button></div>`).join('');
   }
 
   function renderFix(pair) {
@@ -58,6 +77,9 @@ export function setupCollisions({ viewer, robots, settings, saveSettings, onSetL
   }
 
   $('collisionList').addEventListener('click', (e) => {
+    const off = e.target.closest('[data-ignore]');
+    const pair = off && check.pairs.find((p) => keyOf(p) === off.dataset.ignore);
+    if (pair) return ignorePair(robots, pair.a, pair.b, true);
     const b = e.target.closest('[data-pair]');
     if (!b) return;
     selected = b.dataset.pair;
@@ -96,7 +118,12 @@ export function setupCollisions({ viewer, robots, settings, saveSettings, onSetL
     options.shapes = b.dataset.shapes;
     apply();
   });
-  robots.addEventListener('meshes', () => check.refresh());
+  $('ignoredList').addEventListener('click', (e) => {
+    const pair = robots.active?.ignored[e.target.dataset.at];
+    if (pair) ignorePair(robots, ...pair, false);
+  });
+  for (const name of ['meshes', 'ignored']) robots.addEventListener(name, () => check.refresh());
+  for (const name of ['active', 'ignored']) robots.addEventListener(name, renderIgnored);
   apply();
 
   return {

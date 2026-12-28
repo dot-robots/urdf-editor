@@ -50,6 +50,8 @@
 - Click a face to see its material, or a material to outline its faces
 
 ## Check
+- Ignore collisions between two parts, such as a shaft in its bearing
+- Limits from collisions: sets joint limits where parts start to touch, for one joint, some or all
 - Show, hide or fade each visual and collision shape
 - Visual outside of collision: marks where a part sticks out of its collision shape
 - Masses can be typed in the list

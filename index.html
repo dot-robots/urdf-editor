@@ -127,6 +127,10 @@
           <summary>Robots <span class="count" id="robotCount"></span></summary>
           <div class="file-tree" id="robotRows"></div>
         </details>
+        <details data-feature="panels.files" class="files" id="files" open hidden>
+          <summary>Files <span class="count" id="fileCount"></span></summary>
+          <div class="file-tree" id="fileTree"></div>
+        </details>
         <div class="pane-head">
           <button class="status" id="status" title="Show problems"></button>
           <div class="spacer"></div>
@@ -136,10 +140,6 @@
           <button data-feature="panels.save" class="btn small btn-primary" id="saveBtn" hidden title="Write the URDF back to its file (Ctrl+S)">Save</button>
         </div>
         <div class="editor-banner" id="editorBanner" hidden></div>
-        <details data-feature="panels.files" class="files" id="files" open hidden>
-          <summary>Files <span class="count" id="fileCount"></span></summary>
-          <div class="file-tree" id="fileTree"></div>
-        </details>
         <div class="editor-banner units-banner" id="unitsBanner" role="note" hidden>
           <span><b id="unitsShown"></b> <span id="unitsNote">Saved and downloaded files are <b>not</b> in these units: they stay standard URDF (m, rad, kg).</span></span>
           <button type="button" class="btn small" id="unitsOff">Show the original</button>
@@ -504,8 +504,27 @@
             <span>Also parts joined together</span>
           </label>
           <div class="collision-list" id="collisionList"></div>
+          <details class="ignored-pairs" id="ignoredPairs" hidden><summary>Ignored pairs: <span id="ignoredCount"></span></summary><div id="ignoredList"></div></details>
           <div class="collision-fix editor-only" id="collisionFix" hidden></div>
         </div>
+          </section>
+          <section data-feature="check tab.limits from collisions" class="check-item editor-only">
+            <details id="limitTool">
+              <summary><strong>Limits from collisions</strong><small>finds how far each joint can go before parts touch</small></summary>
+              <div class="check-card">
+                <div class="segmented small" id="limitShapes" role="group" aria-label="Shapes to use">
+                  <button type="button" data-shapes="visual">Visual</button>
+                  <button type="button" data-shapes="collision">Collision</button>
+                </div>
+                <label class="check" title="Parts with one joint between them often touch there, in every position"><input type="checkbox" id="limitJoined" /><span class="checkbox"></span><span>Also parts joined together</span></label>
+                <label class="check" title="Off: limits only get tighter. On: up to a full turn is tried, so they can get wider too. Cables and motors may not allow that"><input type="checkbox" id="limitPast" /><span class="checkbox"></span><span>Also look past the limits they have now</span></label>
+                <div class="limit-buttons"><button type="button" class="btn small" id="limitAll">Tick all</button><button type="button" class="btn small" id="limitNone">Tick none</button></div>
+                <div class="limit-list" id="limitList"></div>
+                <progress id="limitProgress" aria-label="Joints done" hidden></progress>
+                <p id="limitNote" role="status"></p>
+                <div class="limit-buttons"><button type="button" class="btn small" id="limitFind"></button><button type="button" class="btn small btn-primary" id="limitSet" hidden></button></div>
+              </div>
+            </details>
           </section>
           <section data-feature="check tab.visual and collision" class="check-item">
             <label class="toggle"><input type="checkbox" id="checkOutside" /><span class="switch"></span><span class="toggle-text">Visual outside of collision<small>where a part sticks out of its collision shape</small></span></label>

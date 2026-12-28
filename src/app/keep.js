@@ -2,7 +2,7 @@
 // editor server, for every browser that opens it, or in this browser without a server. The website keeps nothing.
 
 // What's compared to see if a robot changed.
-const PARTS = ['name', 'path', 'text', 'openedText', 'draft', 'mtime', 'label', 'local', 'files', 'urdfPath', 'joints'];
+const PARTS = ['name', 'path', 'text', 'openedText', 'draft', 'mtime', 'label', 'local', 'files', 'urdfPath', 'joints', 'looks', 'ignored'];
 export const fingerprint = (def) => JSON.stringify(PARTS.map((k) => def[k]));
 
 /**
