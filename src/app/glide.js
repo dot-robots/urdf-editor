@@ -2,9 +2,8 @@
 const MS = 180;
 const running = new WeakMap(); // element -> its frame
 
-/** Where to scroll so that something from `top` to `bottom` (px from the view's top) is in a view this high. By as little as it takes, or to the middle. */
-export function offsetFor(top, bottom, height, middle = false) {
-  if (middle) return (top + bottom - height) / 2;
+/** Where to scroll so that something from `top` to `bottom` (px from the view's top) is in a view this high. By as little as it takes. */
+export function offsetFor(top, bottom, height) {
   if (top < 0 || bottom - top > height) return top;
   return Math.max(0, bottom - height);
 }
@@ -18,7 +17,7 @@ for (const type of ['wheel', 'pointerdown', 'keydown']) globalThis.addEventListe
 }, { capture: true, passive: true });
 
 /** Scrolls an element to scrollTop = `to`. */
-export function glide(el, to) {
+function glide(el, to) {
   stop(el);
   const from = el.scrollTop;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return void (el.scrollTop = to);

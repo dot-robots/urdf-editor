@@ -36,6 +36,7 @@ export function stepsAfterReload(entries, at) {
 /** onChange(upload, path): a file was changed */
 export function setupPackageFiles({ robots, onChange }) {
   let keeping = null;
+  let changing = false; // the files and the steps don't fit each other then, and next() would drop steps
   const find = (upload, path) => upload.entries.find((x) => x.path === path);
 
   /** changes: [{ path, content: text, bytes, or a File to put back }]. Resolves when they're drawn. */
@@ -76,13 +77,15 @@ export function setupPackageFiles({ robots, onChange }) {
     const before = entries.map((x) => x.file);
     const now = Date.now();
     for (const x of entries) x.step = { code: at.code, now }; // for after a reload
+    changing = true;
     const drawn = replaceAll(e.upload, changes);
+    changing = false;
     list.push({ files: entries.map((x, i) => ({ path: x.path, before: before[i], after: x.file })), ...at });
     e.fileSteps.redo = [];
     return drawn;
   }
   function next(e, what, at) {
-    if (!e?.upload) return null;
+    if (!e?.upload || changing) return null;
     const list = listOf(e, what, at);
     // Changed since in another way, such as as text: that has its own undo.
     const fits = (f) => find(e.upload, f.path)?.file === f[what === 'undo' ? 'after' : 'before'];
@@ -95,7 +98,10 @@ export function setupPackageFiles({ robots, onChange }) {
   function take(e, what, at) {
     const top = listOf(e, what, at).pop();
     listOf(e, what === 'undo' ? 'redo' : 'undo', at).push({ ...top, ...at });
-    return replaceAll(e.upload, top.files.map((f) => ({ path: f.path, content: f[what === 'undo' ? 'before' : 'after'] })));
+    changing = true;
+    const drawn = replaceAll(e.upload, top.files.map((f) => ({ path: f.path, content: f[what === 'undo' ? 'before' : 'after'] })));
+    changing = false;
+    return drawn;
   }
   return { find, replace, edit, next, take };
 }

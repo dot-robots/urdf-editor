@@ -123,6 +123,10 @@ export class TfTree {
     this.hot?.classList.remove('hot');
     this.hot = row;
     row?.classList.add('hot');
+  }
+
+  scrollTo(name) {
+    const row = this.rows.get(name);
     if (row) glideTo(row);
   }
 }

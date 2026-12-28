@@ -4,7 +4,7 @@ import { isViewer, onPage } from '../app/pages.js';
 import { MOVABLE_TYPES, formatMass } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
 import { describeCollisions } from '../app/tooltip.js';
-import { glide, glideTo } from '../app/glide.js';
+import { glideTo } from '../app/glide.js';
 import { actions } from '../app/menus.js';
 import { download, isXacro, packUpload } from '../app/files.js';
 import { STORE } from '../app/settings.js';
@@ -180,32 +180,21 @@ export function createModel(app) {
 
   /** Mark in the side panel what's pointed at in 3D: a link, and the joint that moves it. */
   let pointed = { rows: [] };
-  // Pointing scrolls the panel to the part. Off the model again it goes back to where it was, unless something was clicked.
-  let before = null; // [[element, scrollTop]]
-  let goBack = 0;
-  const typing = () => document.activeElement.closest('#sidePanel input:not([type=range], [type=checkbox])');
-  function stayHere() {
-    clearTimeout(goBack);
-    before = null;
-  }
+  const rowsOf = (link) => [...$('sidePanel').querySelectorAll(`[data-link="${CSS.escape(link)}"]:not(.tf-row)`), ...materials.rowsOf(link)];
   function pointAt(link, joint = null) {
     panel.setHot(joint);
     if (pointed.link === link && pointed.joint === joint && pointed.rows.every((r) => r.isConnected)) return;
     for (const r of pointed.rows) r.classList.remove('pointed');
-    clearTimeout(goBack);
-    if (link !== null && !typing()) before ??= [...document.querySelectorAll('.tab-page, .tab-page > *, .tab-page [class*="-list"]')].map((el) => [el, el.scrollTop]);
-    else if (link === null) goBack = setTimeout(() => { // not in the gaps between parts
-      for (const [el, top] of before || []) if (el.scrollTop !== top) glide(el, top);
-      before = null;
-    }, 200);
     tree.setHot(link);
-    const rows = link === null ? [] : [...$('sidePanel').querySelectorAll(`[data-link="${CSS.escape(link)}"]:not(.tf-row)`), ...materials.rowsOf(link)];
+    const rows = link === null ? [] : rowsOf(link);
     for (const r of rows) r.classList.add('pointed');
     pointed = { link, joint, rows };
-    // Not away from what's being typed there.
-    if (typing()) return;
+  }
+  /** Scroll the side panel to a part that was clicked in 3D. */
+  function bringUp(link, joint) {
+    tree.scrollTo(link);
     if (joint) panel.scrollTo(joint);
-    const row = rows.find((r) => r.offsetParent);
+    const row = rowsOf(link).find((r) => r.offsetParent);
     if (row) glideTo(row);
   }
 
@@ -1123,15 +1112,16 @@ export function createModel(app) {
         editorTarget = null;
         return;
       }
-      stayHere();
       const e = pick.robot?.entry;
       if (e && e !== robots.active) robots.setActive(e.id);
       reveal(pick.kind === 'joint' ? 'joint' : 'link', pick.name);
+      const joint = pick.kind === 'joint' ? pick.name : pick.robot.findDriveJoint(pick.name);
+      const link = pick.kind === 'joint' ? pick.robot.joints.get(joint).data.child : pick.name;
+      setTimeout(() => bringUp(link, joint), 50); // once the panel has followed the code
     },
     onDragJoint: (robot, name, value) => setJoint(robot.entry, name, value),
     onDragStart(robot, name) {
       if (robot.entry !== robots.active) return;
-      stayHere();
       panel.setHot(name);
       panel.scrollTo(name);
     },

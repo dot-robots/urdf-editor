@@ -9,9 +9,12 @@ const LIST = 'https://api.github.com/repos/dot-robots/urdf-editor/branches?per_p
 /** Where a page of the website is from: /dev/ is the branch dev. */
 export const branchAt = (pathname) => pathname.replace(/index\.html$/, '').replace(/^\/+|\/+$/g, '') || 'main';
 
+/** Is it shown? On main only if that was asked for, or it was got to from the list: that adds ?branches to the address, so it's still there after a reload. */
+export const branchShown = (branch, { showBranch }, search) => !!branch && (branch !== 'main' || showBranch || new URLSearchParams(search).has('branches'));
+
 export function setupBranch({ settings, saveSettings }) {
   const branch = HOSTED ? branchAt(location.pathname) : import.meta.env.VITE_BRANCH; // empty: not from a git folder
-  const show = () => ($('branchMenu').hidden = !branch || (branch === 'main' && !settings.showBranch));
+  const show = () => ($('branchMenu').hidden = !branchShown(branch, settings, location.search));
   $('branchName').textContent = branch;
   $('showBranch').checked = settings.showBranch;
   $('showBranch').closest('label').hidden = !branch;
@@ -32,7 +35,7 @@ export function setupBranch({ settings, saveSettings }) {
       const res = await fetch(LIST);
       if (!res.ok) throw new Error(res.status);
       const names = (await res.json()).map((b) => b.name).sort((a, b) => (b === 'main') - (a === 'main') || a.localeCompare(b));
-      const at = (name) => `${HOSTED ? '/' : SITE}${name === 'main' ? '' : `${name.split('/').map(encodeURIComponent).join('/')}/`}`;
+      const at = (name) => `${HOSTED ? '/' : SITE}${name === 'main' ? '?branches' : `${name.split('/').map(encodeURIComponent).join('/')}/`}`;
       // One that doesn't build isn't on the website. From somewhere else that can't be asked.
       const there = await Promise.all(names.map(async (n) => !HOSTED || n === 'main' || (await fetch(at(n), { method: 'HEAD' }).catch(() => ({}))).ok));
       list.innerHTML = names.filter((_, i) => there[i]).map((n) => (n === branch && HOSTED ? `<a aria-current="page"><strong>${esc(n)}</strong><small>This one</small></a>`

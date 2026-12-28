@@ -1,19 +1,21 @@
 // All 3D files of a robot at once: without the triangles nobody can see, or simplified, one step at a time. The whole robot shows the result before anything is changed.
-import { HiddenFaces, MeshLibrary, RobotView, parseURDF, robotMeshes } from '../../vendor/3dview/engine.js';
+import { HiddenFaces, MeshLibrary, RobotView, parseURDF } from '../../vendor/3dview/engine.js';
 import { $, esc } from '../app/dom.js';
 import { canCut, triangleKey } from '../app/mesh-faces.js';
 import { LEVELS } from '../app/mesh-simplify.js';
 import { changeMesh, moveBar } from '../app/mesh-work.js';
 import { extOf, meshNames } from '../app/package-files.js';
 import { isViewer, onPage } from '../app/pages.js';
+import { glideTo } from '../app/glide.js';
 import { bytes } from './debug.js';
+import { countsOf, savedTable, setupSaved } from './saved.js';
 import { resettable } from '../app/range-reset.js';
 import { redWires, setupCompare } from './compare.js';
 
 /** onPreview(on): the robot is shown with other files, or not any more. onEdit([{ path, content }]): change them, resolves when they're drawn. */
 export function setupOptimize({ robots, toast, onPreview, onEdit }) {
   const NONE = { step: null, asked: false, e: null, own: null, results: null, running: null };
-  let now = { ...NONE }; // step: 'hidden' or 'simplify'. asked: the choices are open. original: that's what is shown. gone: the red wires on it. e: the robot. own: its MeshLibrary. results: [{ path, names, file, before, after, was, use }]. running: AbortController
+  let now = { ...NONE }; // step: 'hidden' or 'simplify'. asked: the choices are open. original: that's what is shown. gone: the red wires on it. e: the robot. own: its MeshLibrary. results: [{ path, names, file, before, after: what countsOf gives, use }]. running: AbortController
   const number = (n) => n.toLocaleString('en');
   const level = $('optimizeLevel');
 
@@ -30,10 +32,9 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
   }
   function totals() {
     const used = now.results.filter((r) => r.use);
-    const sum = (of) => used.reduce((n, r) => n + of(r), 0);
-    const [before, after] = [sum((r) => r.before), sum((r) => r.after)];
-    $('optimizeTitle').textContent = used.length ? `${number(after)} triangles instead of ${number(before)} (−${Math.round(100 - (100 * after) / before)}%)` : 'Nothing is chosen';
-    $('optimizeNote').textContent = used.length ? `${bytes(sum((r) => r.file.size))} instead of ${bytes(sum((r) => r.was))}. This is how the robot would look. In the original, the wires that go are red. Untick what should stay.` : 'Tick the files to change.';
+    $('optimizeTitle').textContent = used.length ? `${used.length} file${used.length > 1 ? 's' : ''} can be smaller` : 'Nothing is chosen';
+    $('optimizeSaved').innerHTML = used.length ? savedTable(used) : '';
+    $('optimizeNote').textContent = used.length ? `This is how the robot would look. In the original, the wires that go are red. Untick what should stay.` : 'Tick the files to change.';
     $('optimizeUse').disabled = !used.length;
   }
 
@@ -99,16 +100,26 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
     let done = 0;
     moveBar($('optimizeProgress'), 0);
     render('Starting…');
+    $('optimizeFiles').innerHTML = all.map((f) => `<div><span>${esc(f.path.split('/').pop())}</span><small>waiting</small><div class="progress" role="progressbar" aria-label="${esc(f.path.split('/').pop())}" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>`).join('');
     onPreview(true);
     try {
       for (const [i, f] of all.entries()) {
-        const say = (what) => ($('optimizeDoing').textContent = `${f.path.split('/').pop()} (${i + 1} of ${all.length}): ${what}…`);
-        const bar = (part, ms) => moveBar($('optimizeProgress'), (0.95 * (done + part * f.old.size)) / size, ms);
+        const [, state, own] = $('optimizeFiles').children[i].children;
+        const say = (what) => {
+          state.textContent = `${what}…`;
+          $('optimizeDoing').textContent = `All files: ${i} of ${all.length} done`;
+        };
+        const bar = (part, ms) => {
+          moveBar(own, part, ms);
+          moveBar($('optimizeProgress'), (0.95 * (done + part * f.old.size)) / size, ms);
+        };
+        glideTo(own);
         const ext = extOf(f.path);
         let out = null;
+        let problem = false;
         try {
           if (step === 'hidden') {
-            say('looking for hidden triangles');
+            say('looking for hidden faces');
             const keys = await hiddenIn(f.names[0], mine.own, { signal, onProgress: (v) => bar(v * 0.8) });
             signal.throwIfAborted();
             if (keys.size) ({ out } = await changeMesh({ ext, data: new Uint8Array(await f.old.arrayBuffer()), keys }, { signal, onProgress: (v) => bar(0.8 + v * 0.2) }));
@@ -120,9 +131,12 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
           }
         } catch (err) {
           signal.throwIfAborted();
+          problem = true;
           problems.push(`${f.path.split('/').pop()}: ${err.message}`); // the others go on; what was done to this one before that is fine
         }
         if (out) f.file = new File([out], f.path.split('/').pop());
+        bar(1);
+        state.textContent = problem ? 'not changed: it didn’t work' : out ? `${bytes(f.old.size)} → ${bytes(out.length)}` : 'nothing to gain';
         done += f.old.size;
       }
       signal.throwIfAborted();
@@ -130,24 +144,29 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
       if (problems.length) toast(`Not everything could be done. ${problems.join('. ')}.`, true);
       if (!changed.length) {
         stop();
-        return problems.length ? undefined : toast(step === 'hidden' ? 'No triangles are hidden: everything can be seen from outside.' : 'Nothing to gain: no triangles to spare.');
+        return problems.length ? undefined : toast(step === 'hidden' ? 'No faces are hidden: everything can be seen from outside.' : 'Nothing to gain: no faces to spare.');
       }
       // The page stands still while each is read.
-      render('Drawing the robot…');
+      render(`All ${all.length} files done. Drawing the robot…`);
       moveBar($('optimizeProgress'), 1, 1000);
       await new Promise((resolve) => setTimeout(resolve, 100));
       const { files: others, packages, urdfPath } = mine.own;
       Object.assign(mine.made, { files: others.map((o) => ({ ...o, file: changed.find((c) => c.lower === o.lower)?.file || o.file })), packages, urdfPath });
       for (const f of changed) await Promise.all(f.names.map((n) => mine.made.get(n).promise));
       signal.throwIfAborted();
-      const count = (lib, { names: [name] }) => robotMeshes({ model: e.model, meshLib: lib }).find((m) => m.filename === name).triangles;
-      mine.results = changed.filter((f) => mine.made.get(f.names[0]).state === 'ok').map((f) => ({ ...f, use: true, was: f.old.size, before: count(mine.own, f), after: count(mine.made, f) }))
-        .sort((a, b) => b.before - b.after - (a.before - a.after));
+      for (const f of changed) {
+        f.before = await countsOf(f.old, f.names[0], mine.own);
+        f.after = await countsOf(f.file, f.names[0], mine.made);
+        await new Promise((resolve) => setTimeout(resolve)); // the page goes on between two
+        signal.throwIfAborted();
+      }
+      const gain = (f) => f.before.triangles - f.after.triangles;
+      mine.results = changed.filter((f) => f.before && f.after).map((f) => ({ ...f, use: true })).sort((a, b) => gain(b) - gain(a));
       if (!mine.results.length) throw new Error('the new files can’t be read');
       const kinds = meshNames(e.model).length - all.reduce((n, f) => n + f.names.length, 0);
       const same = all.length - mine.results.length;
       $('optimizeRest').textContent = [same && `${same} with nothing to gain`, kinds && `${kinds} of another kind, or not loaded`].filter(Boolean).join(', ').replace(/^(.)/, 'Not in the list: $1');
-      $('optimizeList').innerHTML = mine.results.map((r) => `<label class="check"><input type="checkbox" checked /><span class="checkbox"></span><span>${esc(r.path.split('/').pop())}<small>${number(r.after)} triangles, was ${number(r.before)} (−${Math.round(100 - (100 * r.after) / r.before)}%) · ${bytes(r.file.size)}, was ${bytes(r.was)}</small></span></label>`).join('');
+      $('optimizeList').innerHTML = mine.results.map((r) => `<label class="check"><input type="checkbox" checked /><span class="checkbox"></span><span>${esc(r.path.split('/').pop())}<small>${number(r.after.triangles)} faces, was ${number(r.before.triangles)} (−${Math.round((100 * gain(r)) / r.before.triangles)}%) · ${number(r.after.points)} points, was ${number(r.before.points)} · ${bytes(r.after.size)}, was ${bytes(r.before.size)}</small></span></label>`).join('');
       compare('after');
       draw();
       render();
@@ -199,15 +218,15 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
     const { e, own, results, gone } = now;
     gone?.dispose();
     const used = results.filter((r) => r.use);
-    const sum = (of) => bytes(used.reduce((n, r) => n + of(r), 0));
     now = { ...NONE };
     e.meshLib = own; // drawn as it is until the new files are read
     onPreview(false);
+    $('optimizeFiles').innerHTML = '';
     render('Changing the files…');
     $('optimizeStop').hidden = true;
     try {
       await onEdit(used.map((r) => ({ path: r.path, content: r.file })));
-      toast(`${used.length} file${used.length > 1 ? 's' : ''} changed: ${sum((r) => r.was)} is ${sum((r) => r.file.size)} now. Undo brings them all back.`);
+      toast(`${used.length} file${used.length > 1 ? 's' : ''} changed. Undo brings ${used.length > 1 ? 'them all' : 'it'} back.`);
     } catch (err) {
       toast(`Something went wrong while drawing them: ${err.message}. Undo brings them back.`, true);
     }
@@ -216,6 +235,7 @@ export function setupOptimize({ robots, toast, onPreview, onEdit }) {
   });
   for (const type of ['active', 'files', 'file']) robots.addEventListener(type, stop); // another robot, or its files change, or one is opened
   onPage(() => isViewer() && stop());
+  setupSaved({ robots });
   render();
 
   return { stop };

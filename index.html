@@ -366,7 +366,7 @@
           <div class="mesh-heat" data-feature="check tab.triangle heat map"><label class="check"><input type="checkbox" id="meshHeat" /><span class="checkbox"></span><span>Color by triangle density</span></label><div class="heat-legend" id="meshHeatLegend" hidden></div></div>
           <div class="mesh-partner" data-feature="check tab.visual and collision" hidden><label class="check"><input type="checkbox" id="meshPartner" /><span class="checkbox"></span><span id="meshPartnerName"></span></label><p id="meshPartnerNote" role="status"></p></div>
           <div class="editor-only" id="simplifyTool" data-feature="check tab.simplify">
-            <button type="button" class="btn small" id="simplifyStart" title="Makes the file smaller and quicker with fewer triangles, where that can’t be seen. You see the result before anything is changed.">Simplify…</button>
+            <button type="button" class="btn small" id="simplifyStart" title="Makes the file smaller and quicker with fewer triangles, where that can’t be seen. You see the result before anything is changed.">Simplify Mesh</button>
             <div class="hidden-busy" id="simplifyBusy" hidden><span id="simplifyDoing" role="status"></span><div class="progress" id="simplifyProgress" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100"><i></i></div><button type="button" class="btn small" id="simplifyStop">Stop</button></div>
             <div class="check-card" id="simplifyFound" hidden>
               <strong id="simplifyTitle" role="status"></strong>
@@ -377,7 +377,7 @@
             </div>
           </div>
           <div class="editor-only" id="hiddenTool" data-feature="check tab.hidden faces">
-            <button type="button" class="btn small" id="hiddenFind" title="Finds the triangles inside the part, which only make it slower. You see which before anything is deleted.">Find hidden triangles</button>
+            <button type="button" class="btn small" id="hiddenFind" title="Finds the faces inside the part, which only make it slower. You see which before anything is deleted.">Remove Hidden Faces</button>
             <div class="hidden-busy" id="hiddenBusy" hidden><span id="hiddenDoing" role="status"></span><div class="progress" id="hiddenProgress" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100"><i></i></div><button type="button" class="btn small" id="hiddenStop">Stop</button></div>
             <div class="check-card" id="hiddenFound" hidden>
               <strong id="hiddenTitle" role="status"></strong>
@@ -544,18 +544,21 @@
           </section>
           <section data-feature="check tab.simplify" class="check-item editor-only">
             <div class="optimize-steps" id="optimizeStart"><strong>All 3D files at once</strong><small>One step at a time. You see the result before anything is changed</small>
-              <button data-feature="check tab.hidden faces" type="button" class="btn small" data-step-of="hidden" title="Finds the triangles inside each part that nobody can see from outside">Delete hidden triangles…</button>
-              <button type="button" class="btn small" data-step-of="simplify" title="Fewer triangles where that can’t be seen">Simplify…</button>
+              <button data-feature="check tab.hidden faces" type="button" class="btn small" data-step-of="hidden" title="Finds the faces inside each part that nobody can see from outside">Remove Hidden Faces</button>
+              <button type="button" class="btn small" data-step-of="simplify" title="Fewer faces where that can’t be seen">Simplify Meshes</button>
+              <div class="so-far" id="optimizeSoFar" hidden><strong>Removed so far</strong><small>From the whole robot, compared with the files as you opened them</small><div id="optimizeSoFarTable"></div></div>
             </div>
             <div class="check-card" id="optimizeAsk" hidden>
-              <strong>Simplify all 3D files</strong>
+              <strong>Simplify Meshes</strong>
               <label class="range-field"><span class="range-head"><span>How much it may change</span><output id="optimizeLevelOut"></output></span><input type="range" class="dot-range" id="optimizeLevel" min="0" max="4" step="1" value="1" /></label>
               <div class="card-row"><button type="button" class="btn small btn-primary" id="optimizeGo">Show the result</button><button type="button" class="btn small" id="optimizeNo">Cancel</button></div>
             </div>
-            <div class="hidden-busy" id="optimizeBusy" hidden><span id="optimizeDoing" role="status"></span><div class="progress" id="optimizeProgress" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100"><i></i></div><button type="button" class="btn small" id="optimizeStop">Stop</button></div>
+            <div class="hidden-busy" id="optimizeBusy" hidden><span id="optimizeDoing" role="status"></span><div class="progress" id="optimizeProgress" role="progressbar" aria-label="All files" aria-valuemin="0" aria-valuemax="100"><i></i></div><button type="button" class="btn small" id="optimizeStop">Stop</button><div class="optimize-files" id="optimizeFiles"></div></div>
             <div class="check-card" id="optimizeFound" hidden>
               <strong id="optimizeTitle" role="status"></strong>
               <div class="segmented small compare" id="optimizeCompare" role="group" aria-label="Which to show"><button type="button" data-which="before">Original</button><button type="button" data-which="after">After</button></div>
+              <small>In this step</small>
+              <div id="optimizeSaved"></div>
               <p id="optimizeNote"></p>
               <div class="card-row"><button type="button" class="btn small btn-primary" id="optimizeUse">Use these</button><button type="button" class="btn small" id="optimizeCancel">Cancel</button></div>
               <div class="combine-list" id="optimizeList"></div>

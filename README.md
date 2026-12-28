@@ -35,7 +35,7 @@ The switch at the top, or `#viewer` and `#editor` in the address. They share wha
 - **Position & limit markers:** arcs for revolute joints, rings for continuous, tracks for
   prismatic. The hovered/dragged joint is drawn on top of the meshes. With **Part colors** on, each joint is half in the
   color of its parent link and half, where its axis points, in its child's. Its card in the **Joints** and **Edit** tabs is split the same way: parent top left, child bottom right.
-- Point at a part in 3D and it's marked in the side panel's open tab, but not while you turn the view. The code goes to a part when you click it. **Details card**, under **More**, shows more about it beside the pointer.
+- Point at a part in 3D and it's marked in the side panel's open tab, but not while you turn the view. Click it, and the panel and the code go to it. **Details card**, under **More**, shows more about it beside the pointer.
 - **↺** beside a joint that isn't at 0 puts just that one back; **Home** does it for all of them.
 - **Respect joint limits** checkbox. Out-of-range values turn red.
 - **Safety controller:** soft limits are amber on the 3D marker and the slider, with the gains below it.
@@ -87,17 +87,19 @@ the side panel is only about that part's 3D file. Esc or **Show everything** bri
 **Visual and collision:** an open 3D file has a checkbox that shows the part's collision shape with it (or the visual one with a collision file), and
 marks red where the visual shape is outside of it. For the whole robot it's **Visual outside of collision** in the **Check** tab.
 
-**Simplifying a 3D file:** open one and choose **Simplify…**. The 3D view shows it with fewer triangles. **Original** and **Simplified** switch
+**Simplifying a 3D file:** open one and choose **Simplify Mesh**. The 3D view shows it with fewer triangles. **Original** and **Simplified** switch
 between the two, for as long as you like: turn it and look closely. The wires that go are red on the original. The slider goes from **Safest** to **Smallest**; at **Looks the same**, where it starts, the difference can hardly be found even up close. It
 goes by the shape, the shading, the colors and the pictures, so flat areas lose the most triangles. Nothing changes until you choose **Use this**, and undo brings the
-original back, also after a reload. Delete hidden triangles first if it has them. It works for STL, Collada and OBJ.
+original back, also after a reload. Remove hidden faces first if it has them. It works for STL, Collada and OBJ.
 
-**All 3D files at once:** the **Check** tab has both of these as steps of their own, for every STL, Collada and OBJ file the robot uses: do either
-first, or only one. The whole robot then shows the result, with a list of the files: untick what should stay, switch between **Original** and **After**,
+**All 3D files at once:** the **Check** tab has **Remove Hidden Faces** and **Simplify Meshes**, for every STL, Collada and OBJ file the robot uses: do either
+first, or only one. Each file has its own bar while it works, under one for all of them. The whole robot then shows the result, with how much
+smaller the files are, how many triangles and points went, and a list of the files: untick what should stay, switch between **Original** and **After**,
 and choose **Use these**. One undo brings them all back.
+**Removed so far**, under the buttons, adds up everything done to the robot's files since you opened them, however often you run either.
 Hidden means hidden inside its own part, not behind another one, as joints move. Looking for those takes a while without a graphics card.
 
-**Deleting hidden triangles:** open a 3D file and choose **Find hidden triangles**. It looks at the part from 400 sides; what can't be
+**Removing hidden faces:** open a 3D file and choose **Remove Hidden Faces**. It looks at the part from 400 sides; what can't be
 seen from any of them turns red (red wires with **Wires** on), and **Without them** shows how it looks once they're gone. **See through the rest** makes the part faint, so you can see the ones inside. Nothing changes until you choose **Delete**, and
 undo brings it back. The panel then has the file size and the number of triangles beside the original's. The slider adds what can barely be seen, such as through a screw hole. It works for STL, Collada and OBJ.
 
@@ -262,7 +264,8 @@ the mouse controls, the units, and dark or light mode. That's what
 `npm run build:website` makes (`HOSTED` in `src/app/storage.js`).
 
 Every other branch is published beside it, to try before it goes to `main`: branch `dev` is at `/dev`, a branch `new-arm` at `/new-arm`.
-They follow each push, and go away with the branch. A branch has to come from one with this workflow in it. One that doesn't build is
+The button with the branch's name at the top goes from one to another. On `main` it's there after you came from another branch with it, or with
+**Branch button** switched on under **More**. They follow each push, and go away with the branch. A branch has to come from one with this workflow in it. One that doesn't build is
 left out, with a warning in the workflow's run.
 
 For a subdomain: add a DNS record `CNAME <subdomain> dot-robots.github.io` where the domain's DNS is, then set

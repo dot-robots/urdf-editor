@@ -556,3 +556,9 @@ div.same-colors { padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; 
 /* A mark under the slider, at the middle of the thumb for that level. */
 #movingBest { position: absolute; bottom: 0; left: calc(8px + (100% - 16px) * var(--at)); translate: calc(-100% * var(--at)); padding-top: 1px; font-size: 11px; line-height: 1; color: var(--red); white-space: nowrap; }
 #movingBest::before { content: '▲'; position: absolute; bottom: 11px; left: calc(100% * var(--at)); translate: -50%; font-size: 7px; }
+
+/* All 3D files at once: a bar for each, and what went */
+.optimize-files { flex: 1 1 100%; max-height: 40vh; overflow: auto; font-size: 12px; } .optimize-files > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; padding: 6px 2px; } .optimize-files:empty { display: none; }
+.optimize-files span { min-width: 0; overflow-wrap: anywhere; } .optimize-files small { color: var(--ink-3); } .optimize-files .progress { flex: 1 1 100%; height: 5px; }
+.saved { width: 100%; margin: 8px 0; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; } .saved :is(th, td) { padding: 5px 0 5px 6px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; } .saved tr > :first-child { padding-left: 0; text-align: left; } .saved small { display: block; color: var(--red); }
+.so-far { flex: 1 1 100%; margin-top: 8px; } .so-far > :is(strong, small) { display: block; margin: 0; } #optimizeFound > small { color: var(--ink-3); font-size: 12px; }
