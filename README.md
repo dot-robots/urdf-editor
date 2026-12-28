@@ -35,7 +35,7 @@ The switch at the top, or `#viewer` and `#editor` in the address. They share wha
 - **Position & limit markers:** arcs for revolute joints, rings for continuous, tracks for
   prismatic. The hovered/dragged joint is drawn on top of the meshes. With **Part colors** on, each joint is half in the
   color of its parent link and half, where its axis points, in its child's. Its card in the **Joints** and **Edit** tabs is split the same way: parent top left, child bottom right.
-- Point at a part in 3D and it's marked in the side panel's open tab. **Details card**, under **More**, shows more about it beside the pointer.
+- Point at a part in 3D and it's marked in the side panel's open tab, but not while you turn the view. The code goes to a part when you click it. **Details card**, under **More**, shows more about it beside the pointer.
 - **↺** beside a joint that isn't at 0 puts just that one back; **Home** does it for all of them.
 - **Respect joint limits** checkbox. Out-of-range values turn red.
 - **Safety controller:** soft limits are amber on the 3D marker and the slider, with the gains below it.

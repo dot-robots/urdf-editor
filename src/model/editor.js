@@ -6,7 +6,6 @@ import { xml, xmlLanguage } from '@codemirror/lang-xml';
 import { HighlightStyle, syntaxHighlighting, indentUnit, syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import { lintGutter, setDiagnostics, openLintPanel } from '@codemirror/lint';
 import { tags as t } from '@lezer/highlight';
-import { glide } from '../app/glide.js';
 import { redrawFields, settleUnits, unitFields } from './unit-fields.js';
 
 // URDF schema for tag/attribute autocompletion.
@@ -601,11 +600,6 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
     },
     /** Scroll to a place and flash its line. The cursor stays where it is. */
     show: (pos) => flashLine(Math.min(pos, view.state.doc.length)),
-    /** Scroll a place to the middle where that can be followed, without going there. */
-    glideTo(pos) {
-      const { top, height } = view.lineBlockAt(Math.min(pos, view.state.doc.length));
-      glide(view.scrollDOM, top - (view.scrollDOM.clientHeight - height) / 2);
-    },
     /** Select a range, scroll it to the middle and flash its line. */
     reveal(from, to) {
       const len = view.state.doc.length;

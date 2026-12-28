@@ -45,8 +45,10 @@ const app = {
 };
 const { backend, tooltip } = app;
 
+let passedOver = false; // while turning the view: nothing is pointed at then
 const viewer = (app.viewer = new Viewer($('viewport'), {
   onHover(pick, x, y) {
+    if (viewer.down && !pick?.dragging) return void (passedOver = true);
     state.hover = pick ? { pick, x, y } : null;
     showTooltip();
   },
@@ -59,6 +61,12 @@ const viewer = (app.viewer = new Viewer($('viewport'), {
     model.tools.update();
   },
 }));
+for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => {
+  if (!passedOver) return;
+  passedOver = false;
+  state.hover = null; // what's under the pointer now comes with the next frame
+  showTooltip();
+});
 viewer.setGrid(settings.grid);
 viewer.setNavigation(settings.navigation);
 

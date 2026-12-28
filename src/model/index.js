@@ -183,11 +183,9 @@ export function createModel(app) {
   // Pointing scrolls the panel to the part. Off the model again it goes back to where it was, unless something was clicked.
   let before = null; // [[element, scrollTop]]
   let goBack = 0;
-  let following = 0;
   const typing = () => document.activeElement.closest('#sidePanel input:not([type=range], [type=checkbox])');
   function stayHere() {
     clearTimeout(goBack);
-    clearTimeout(following);
     before = null;
   }
   function pointAt(link, joint = null) {
@@ -195,15 +193,12 @@ export function createModel(app) {
     if (pointed.link === link && pointed.joint === joint && pointed.rows.every((r) => r.isConnected)) return;
     for (const r of pointed.rows) r.classList.remove('pointed');
     clearTimeout(goBack);
-    if (link !== null && !typing()) before ??= [...document.querySelectorAll('.tab-page, .tab-page > *, .tab-page [class*="-list"], #editorHost .cm-scroller')].map((el) => [el, el.scrollTop]);
+    if (link !== null && !typing()) before ??= [...document.querySelectorAll('.tab-page, .tab-page > *, .tab-page [class*="-list"]')].map((el) => [el, el.scrollTop]);
     else if (link === null) goBack = setTimeout(() => { // not in the gaps between parts
       for (const [el, top] of before || []) if (el.scrollTop !== top) glide(el, top);
       before = null;
     }, 200);
     tree.setHot(link);
-    clearTimeout(following);
-    const def = link !== null && !typing() && !document.activeElement.closest('.cm-editor') && !isViewer() && !settings.editorCollapsed && robots.active?.model?.links.get(link);
-    if (def) following = setTimeout(() => editor.glideTo(def.pos.from), 120); // not for parts it only passes over
     const rows = link === null ? [] : [...$('sidePanel').querySelectorAll(`[data-link="${CSS.escape(link)}"]:not(.tf-row)`), ...materials.rowsOf(link)];
     for (const r of rows) r.classList.add('pointed');
     pointed = { link, joint, rows };
