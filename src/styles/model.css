@@ -562,3 +562,10 @@ div.same-colors { padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; 
 .optimize-files span { min-width: 0; overflow-wrap: anywhere; } .optimize-files small { color: var(--ink-3); } .optimize-files .progress { flex: 1 1 100%; height: 5px; }
 .saved { width: 100%; margin: 8px 0; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; } .saved :is(th, td) { padding: 5px 0 5px 6px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; } .saved tr > :first-child { padding-left: 0; text-align: left; } .saved small { display: block; color: var(--red); }
 .so-far { flex: 1 1 100%; margin-top: 8px; } .so-far > :is(strong, small) { display: block; margin: 0; } #optimizeFound > small { color: var(--ink-3); font-size: 12px; }
+
+.changes-menu { margin-left: 6px; } .changes-menu .btn { white-space: nowrap; } .changes-menu .menu-pop { width: 380px; box-sizing: border-box; }
+#changesList { max-height: min(65vh, 620px); overflow: auto; font-size: 13px; line-height: 1.4; } #changesList :is(p, h5) { margin: 6px 0 10px; } #changesList h5 { font-size: 13px; color: var(--red); } #changesList ul { margin: 4px 0 12px; padding-left: 18px; } #changesList li { margin: 3px 0; }
+@media (max-width: 1100px) { .changes-menu .btn > span { display: none; } }
+@media (max-width: 480px) { #branchName { display: none; } .branch-menu, .changes-menu { margin-left: 2px; } :is(.branch-menu, .changes-menu) .btn { padding-inline: 8px; } }
+@media (max-width: 960px) { .brand-sub, .brand-divider, .topbar .wide-only { display: none; } }
+@media (max-width: 480px) { .topbar { gap: 2px; } .topbar .btn { padding-inline: 8px; } .topbar .pages a { padding-inline: 5px; } }

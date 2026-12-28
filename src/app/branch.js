@@ -1,6 +1,7 @@
 // The name of the branch this page was built from, when it isn't main, and a list to go to another one. The website has them
 // all: main at its root and the others beside it (see .github/workflows/pages.yml).
 import { $, esc } from './dom.js';
+import { notIn, readChanges } from './changes.js';
 import { HOSTED } from './storage.js';
 
 const SITE = 'https://urdf.dot-robots.com/';
@@ -14,7 +15,11 @@ export const branchShown = (branch, { showBranch }, search) => !!branch && (bran
 
 export function setupBranch({ settings, saveSettings }) {
   const branch = HOSTED ? branchAt(location.pathname) : import.meta.env.VITE_BRANCH; // empty: not from a git folder
-  const show = () => ($('branchMenu').hidden = !branchShown(branch, settings, location.search));
+  const show = () => {
+    const shown = branchShown(branch, settings, location.search);
+    $('branchMenu').hidden = !shown;
+    $('changesMenu').hidden = !shown || branch === 'main';
+  };
   $('branchName').textContent = branch;
   $('showBranch').checked = settings.showBranch;
   $('showBranch').closest('label').hidden = !branch;
@@ -43,6 +48,28 @@ export function setupBranch({ settings, saveSettings }) {
     } catch {
       asked = false; // again at the next click
       list.innerHTML = '<p>The list couldn’t be loaded from GitHub. Is this computer online?</p>';
+    }
+  });
+
+  let compared = false;
+  $('changesBtn').addEventListener('click', async () => {
+    if (compared) return;
+    compared = true;
+    const list = $('changesList');
+    list.innerHTML = '<p>Looking…</p>';
+    const read = async (url) => {
+      const res = await fetch(url, { cache: 'no-cache' });
+      if (res.status === 404) return []; // a version from before there was such a list
+      if (!res.ok) throw new Error(res.status);
+      return readChanges(await res.text());
+    };
+    try {
+      const [here, main] = await Promise.all([read('changes.md'), read(`${HOSTED ? '/' : SITE}changes.md`)]);
+      const part = (title, groups) => (groups.length ? `<h5>${title}</h5>${groups.map(({ group, items }) => `<strong>${esc(group)}</strong><ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('')}` : '');
+      list.innerHTML = part(`In ${esc(branch)}, not in main`, notIn(here, main)) + part(`In main, not in ${esc(branch)}`, notIn(main, here)) || '<p>The same features as main.</p>';
+    } catch {
+      compared = false; // again at the next click
+      list.innerHTML = '<p>The list of the main branch couldn’t be loaded. Is this computer online?</p>';
     }
   });
 }

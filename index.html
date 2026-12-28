@@ -37,6 +37,10 @@
         <button type="button" class="btn small" id="branchBtn" aria-haspopup="true" title="The branch of the code this page is from. Click to go to another one"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="4.500" cy="3.500" r="1.800"/><circle cx="4.500" cy="12.500" r="1.800"/><circle cx="11.500" cy="5.500" r="1.800"/><path d="M4.500 5.300v5.400M11.500 7.300c0 2.200-3 2.200-5.400 3.900"/></svg><span id="branchName"></span></button>
         <div class="menu-pop"><h4>Branch</h4><div id="branchList"></div></div>
       </div>
+      <div class="menu changes-menu" id="changesMenu" data-feature="top bar.branch" hidden>
+        <button type="button" class="btn small" id="changesBtn" aria-haspopup="true" title="What this version has that the main branch doesn’t" aria-label="What’s different"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 2.500v7M4.500 6h7M4.500 13h7"/></svg><span>What’s different</span></button>
+        <div class="menu-pop"><h4>Compared with main</h4><div id="changesList" tabindex="0"></div></div>
+      </div>
       <div class="spacer"></div>
 
       <button data-feature="settings.dark mode" class="icon-btn theme-btn" id="themeBtn" title="Dark mode (D)" aria-label="Dark mode">

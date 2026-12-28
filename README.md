@@ -265,7 +265,8 @@ the mouse controls, the units, and dark or light mode. That's what
 
 Every other branch is published beside it, to try before it goes to `main`: branch `dev` is at `/dev`, a branch `new-arm` at `/new-arm`.
 The button with the branch's name at the top goes from one to another. On `main` it's there after you came from another branch with it, or with
-**Branch button** switched on under **More**. They follow each push, and go away with the branch. A branch has to come from one with this workflow in it. One that doesn't build is
+**Branch button** switched on under **More**. **What's different**, beside it, lists the features that branch has and `main` doesn't, and the other way
+round. It compares each version's [`public/changes.md`](public/changes.md): add a line there with each new feature. They follow each push, and go away with the branch. A branch has to come from one with this workflow in it. One that doesn't build is
 left out, with a warning in the workflow's run.
 
 For a subdomain: add a DNS record `CNAME <subdomain> dot-robots.github.io` where the domain's DNS is, then set
