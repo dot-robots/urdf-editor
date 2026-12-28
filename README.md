@@ -90,7 +90,7 @@ kept with the open robot, not in the URDF.
 
 **Limits from collisions** (**Check** tab, editor page): finds how far joints can go before parts touch, with the visual or the collision
 shapes, and writes that as their limits: for one joint, the ticked ones or all. Each joint is moved by itself, with the others where they are,
-so two joints together can still make parts touch. There's no margin in it. Parts that overlap at the start are left out, and listed. Limits only
+so two joints together can still make parts touch. You see them move while it looks. There's no margin in it. Parts that overlap at the start are left out, and listed. Limits only
 get tighter, unless it may look past the ones there are. Soft limits are kept within the new ones.
 
 **Visual and collision:** an open 3D file has a checkbox that shows the part's collision shape with it (or the visual one with a collision file), and

@@ -889,7 +889,7 @@ export function createModel(app) {
     },
   });
 
-  setupLimits({ robots, settings, saveSettings, onEdit: applyEdits, onPick: (joint) => reveal('joint', joint) });
+  setupLimits({ viewer, robots, settings, saveSettings, onEdit: applyEdits, onPick: (joint) => reveal('joint', joint) });
 
   // ---- saving -------------------------------------------------------------------------------------------
   async function saveRobot(e) {

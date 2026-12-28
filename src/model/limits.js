@@ -7,6 +7,7 @@ import { jointText, onUnits } from './units.js';
 
 const TURN = 2 * Math.PI;
 const SLICE = 12; // ms of work before the page gets a turn
+const SHOW = 12; // s: about how long the robot moves for all joints together, at most 1 s for each
 
 /** From `at` towards `end` until hit(value) gives something: { value: the last one without, by: what it gave }, or null. Yields between steps. */
 export function* freeUntil(hit, at, end, step) {
@@ -62,7 +63,7 @@ const formOf = (model) => JSON.stringify([
 const pairText = ({ a, b }) => `${a} ↔ ${b}`;
 
 /** onEdit(edits, message) changes the code; onPick(joint) */
-export function setupLimits({ robots, settings, saveSettings, onEdit, onPick }) {
+export function setupLimits({ viewer, robots, settings, saveSettings, onEdit, onPick }) {
   const options = settings.autoLimits;
   const list = $('limitList');
   const off = new Set(); // joints that aren't ticked
@@ -170,24 +171,37 @@ export function setupLimits({ robots, settings, saveSettings, onEdit, onPick }) 
         said = `Fewer than two parts have a ${options.shapes} shape, so nothing can collide.`;
         return;
       }
+      // The robot is seen moving, unless this computer is set to show less motion: then it's only moved out of sight.
+      const show = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const seconds = show ? Math.min(1, SHOW / names.length) : 0;
       for (const [i, name] of names.entries()) {
         said = `Looking… ${i + 1} of ${names.length}: ${name}`;
         note();
-        const search = searchOf(check, view, e.model.joints.get(name));
+        const search = searchOf(check, view, e.model.joints.get(name), seconds);
         const at = view.values.get(name);
+        let left = pose; // how the last bit left the robot
+        let drawnAt = at;
         for (let step; !step?.done;) {
-          await new Promise((next) => setTimeout(next));
-          if (!mine.stopped && (robots.active !== e || e.view !== view || poseOf(view) !== pose)) {
+          const asked = performance.now();
+          await new Promise((next) => (show && !document.hidden ? requestAnimationFrame(next) : setTimeout(next)));
+          if (!mine.stopped && (robots.active !== e || e.view !== view || poseOf(view) !== left)) {
             mine.stopped = true;
             said = 'Stopped, as the robot was moved or changed.';
           }
-          if (mine.stopped) return;
-          const until = performance.now() + SLICE;
+          if (mine.stopped) {
+            if (view.values.get(name) === drawnAt) view.setValue(name, at, { clamp: false }); // else it was just moved by hand
+            viewer.redraw();
+            return;
+          }
+          const until = performance.now() + Math.min(60, Math.max(SLICE, performance.now() - asked)); // as long as drawing takes
           try {
-            do step = search.next(); while (!step.done && performance.now() < until);
+            do step = search.next(); while (!step.done && !step.value && performance.now() < until);
           } finally {
-            view.setValue(name, at, { clamp: false }); // it's never drawn elsewhere
+            if (!show || !step || step.done) view.setValue(name, at, { clamp: false });
             check.place();
+            drawnAt = view.values.get(name);
+            left = poseOf(view);
+            viewer.redraw();
           }
           if (step.done) found.set(name, step.value);
         }
@@ -206,8 +220,8 @@ export function setupLimits({ robots, settings, saveSettings, onEdit, onPick }) 
     }
   }
 
-  /** One joint, bit by bit: what goes in `found`. */
-  function* searchOf(check, view, j) {
+  /** One joint, bit by bit: what goes in `found`. seconds: how long it's seen moving, about. It yields true when it's time to draw. */
+  function* searchOf(check, view, j, seconds) {
     const at = view.values.get(j.name);
     const now = jointLimits(j);
     let [from, to] = [now?.lower, now?.upper];
@@ -224,7 +238,32 @@ export function setupLimits({ robots, settings, saveSettings, onEdit, onPick }) 
       return pairs.find(touching);
     };
     const step = j.type === 'prismatic' ? (to - from) / 200 : Math.PI / 180;
-    return { lower: yield* freeUntil(hit, at, from, step), upper: yield* freeUntil(hit, at, to, step), already };
+    // By the clock: where drawing is slow it takes bigger steps, not longer.
+    let drawn = performance.now();
+    const since = () => (performance.now() - drawn) / 1000 / seconds; // part of the time for this joint
+    function* go(end) {
+      const steps = freeUntil(hit, at, end, step);
+      let s;
+      for (let due = 0; !(s = steps.next()).done;) {
+        if (--due > 0 || !seconds) yield false;
+        else {
+          drawn = performance.now();
+          yield true;
+          due = since() * ((to - from) / step);
+        }
+      }
+      if (!seconds) return s.value;
+      // It rests where it has to stop, then goes back.
+      const stop = s.value?.value ?? end;
+      drawn = performance.now();
+      for (let part = 0; part < 1; part = since() / 0.4) {
+        view.setValue(j.name, stop + (at - stop) * Math.max(0, part * 2 - 1), { clamp: false });
+        yield true;
+      }
+      view.setValue(j.name, at, { clamp: false });
+      return s.value;
+    }
+    return { lower: yield* go(from), upper: yield* go(to), already };
   }
 
   function set(names) {
