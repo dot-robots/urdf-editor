@@ -5,6 +5,20 @@
 const PARTS = ['name', 'path', 'text', 'openedText', 'draft', 'mtime', 'label', 'local', 'files', 'urdfPath', 'joints', 'looks', 'ignored'];
 export const fingerprint = (def) => JSON.stringify(PARTS.map((k) => def[k]));
 
+const same = (a, b) => (a ?? '').replace(/\r\n?/g, '\n') === (b ?? '').replace(/\r\n?/g, '\n');
+const filesChanged = (e) => !!e.upload?.entries.some((x) => x.edited && x.file !== x.downloaded);
+/** Changes that are in no file yet: made since it was opened, and not downloaded. */
+export const unsaved = (e) => e.dirty || filesChanged(e) || (e.source === 'inline' && !same(e.text, e.openedText) && !same(e.text, e.downloadedText));
+/** Call it before making a download of these robots, and what it gives once that's done: they're saved as they were. */
+export function downloading(list) {
+  const texts = list.map((e) => [e, e.text]);
+  const files = list.flatMap((e) => e.upload?.entries || []).map((x) => [x, x.file]);
+  return () => {
+    for (const [e, text] of texts) e.downloadedText = text;
+    for (const [x, file] of files) x.downloaded = file;
+  };
+}
+
 /**
  * restore(defs) opens robots from the list; flush() takes over what was typed last.
  * Each robot has `kept` (its fingerprint when it was last kept), `rev` (the server's number for that) and `elsewhere`
@@ -91,8 +105,8 @@ export function setupKeeping({ backend, robots, toast, restore, flush }) {
   window.addEventListener('beforeunload', (ev) => {
     flush();
     const lost = backend.keeps
-      ? off || failed || robots.entries.some((e) => e.elsewhere) || (pending() && backend.server && JSON.stringify(changes(changed())).length > 5e4)
-      : robots.entries.some((e) => e.dirty);
+      ? off || failed || robots.entries.some((e) => e.elsewhere || (filesChanged(e) && !e.upload.kept)) || (pending() && backend.server && JSON.stringify(changes(changed())).length > 5e4)
+      : robots.entries.some(unsaved);
     if (!lost) return;
     ev.preventDefault();
     ev.returnValue = '';

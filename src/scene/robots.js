@@ -86,6 +86,7 @@ export class RobotManager extends EventTarget {
       text: def.text ?? def.draft ?? '',
       savedText: def.text ?? '',
       local: !!def.local, // opened from files on this computer
+      alone: !!def.alone, // 3D files without a URDF: this one was made for them (app/mesh-robot.js)
       upload: def.upload || null, // the files it came from (app/files.js)
       files: def.files || null, // the id of those, also when they're in another browser
       openedText: def.openedText ?? def.text ?? '', // before any edits
@@ -351,7 +352,7 @@ export class RobotManager extends EventTarget {
       id: e.id,
       name: e.name,
       ...(e.source === 'path' ? { path: e.path, ...(e.dirty && !e.readOnly && { draft: e.text, mtime: e.mtime }) }
-        : { text: e.text, openedText: e.openedText === e.text ? undefined : e.openedText, label: e.label, local: e.local || undefined }),
+        : { text: e.text, openedText: e.openedText === e.text ? undefined : e.openedText, label: e.label, local: e.local || undefined, alone: e.alone || undefined }),
       files: e.upload?.id ?? e.files ?? undefined,
       urdfPath: e.meshLib.urdfPath || undefined,
       joints: Object.keys(joints).length ? joints : undefined,

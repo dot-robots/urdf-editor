@@ -263,12 +263,15 @@ code: click another URDF or xacro there to open it. Xacros are expanded in the b
 the examples in the same menu, `?urdf=https://…/robot.urdf`
 and `?sample=dot_rover`.
 
+**3D files without a URDF** open too, to look at them or simplify them: drop them, or **Open URDF → 3D files on their own…**. **Download**
+gives the 3D file back, or a zip of several. Dropped on a robot opened from this computer, or one that uses them, they're added to that robot instead.
+
 ## On the web (GitHub Pages)
 
 Once Pages is on (**Settings → Pages**, source **GitHub Actions**), every push to `main` is tested, built and
 published by `.github/workflows/pages.yml`. There's no editor
 server there: URDFs are opened from the visitor's computer and saved by downloading. The website keeps
-no robots, on a server or in the browser: reloading the page starts again from the example. The browser only remembers
+no robots, on a server or in the browser: reloading the page starts again from the example, and asks first if there are changes you didn't download. The browser only remembers
 the mouse controls, the units, and dark or light mode. That's what
 `npm run build:website` makes (`HOSTED` in `src/app/storage.js`).
 

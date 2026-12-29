@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fingerprint } from '../src/app/keep.js';
+import { downloading, fingerprint, unsaved } from '../src/app/keep.js';
 
 globalThis.window = new EventTarget();
 const { setupKeeping } = await import('../src/app/keep.js');
@@ -80,4 +80,22 @@ test('nothing is saved over a list that was not read, and a failed save is done 
 test('hiding a shape or ignoring a pair is something to keep', () => {
   assert.notEqual(fingerprint({ text: 'a' }), fingerprint({ text: 'a', looks: { 'arm visual 0': 0 } }));
   assert.notEqual(fingerprint({ text: 'a' }), fingerprint({ text: 'a', ignored: [['shaft', 'bearing']] }));
+});
+
+test('changes are unsaved until they are undone or downloaded', () => {
+  const x = { file: 'as it was' };
+  const e = { source: 'inline', openedText: 'a\r\nb', text: 'a\nb', upload: { entries: [x] } };
+  assert.equal(unsaved(e), false);
+  e.text = 'c';
+  assert.equal(unsaved(e), true);
+  const done = downloading([e]);
+  e.text = 'd'; // while the download is made
+  done();
+  assert.equal(unsaved(e), true);
+  e.text = 'c';
+  assert.equal(unsaved(e), false);
+  Object.assign(x, { file: 'simplified', edited: true });
+  assert.equal(unsaved(e), true);
+  downloading([e])();
+  assert.equal(unsaved(e), false);
 });

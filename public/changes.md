@@ -9,6 +9,8 @@
 - Shortcuts button (H) with all keys and mouse actions
 
 ## Files
+- 3D files open without a URDF, to simplify them and download them again
+- Asks before a reload or closing the page would lose changes
 - List of the open robots, each with a button to close it
 - Meshes added later are listed with the robot's other files
 - Text files can be edited, with colored code. CSV files can be shown as a table, and pictures open

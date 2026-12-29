@@ -3,10 +3,12 @@
 import { $, esc } from './dom.js';
 import { actions } from './menus.js';
 import { filesFromInput, filesFromDataTransfer, findRobots, isXacro } from './files.js';
+import { isMesh } from './package-files.js';
 import { setupExplorer } from './explorer.js';
 import { expandXacro } from './xacro.js';
 import { MeshLibrary } from '../../vendor/3dview/engine.js';
 import { SAMPLES } from '../samples/index.js';
+import { meshRobot, usesSome } from './mesh-robot.js';
 import { keepUpload, loadUpload } from './storage.js';
 
 /** onAdded() refreshes the lists that show robots. files: { onUrdf, onText, onMesh, openPath }, see explorer.js */
@@ -90,18 +92,23 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded, files 
   });
 
   // ---- files from this computer: a URDF or xacro, with its meshes, as files, folders or zips ----
-  async function openUpload(reading, { meshesOnly = false } = {}) {
+  async function openUpload(reading, { meshesOnly = false, alone = false } = {}) { // both: without looking for a URDF. For the robot that's open, or on their own
     try {
       const upload = await reading;
       const { entries } = upload;
       if (!entries.length) return;
-      const [robot] = meshesOnly ? [] : await findRobots(entries);
+      const [robot] = meshesOnly || alone ? [] : await findRobots(entries);
       if (robot) {
         await openFile(robot.path, upload);
         return;
       }
       const e = robots.active;
-      if (!e) return toast('No URDF or xacro in there. Open a robot first, then its meshes.', true);
+      // For a robot from this computer they're likely its meshes. For another one only if it uses them.
+      const its = meshesOnly || (!alone && e && ((e.local && !e.alone) || usesSome(e.model, entries)));
+      const text = !its && meshRobot(entries);
+      if (text) return void (await openAlone(text, upload));
+      if (alone) return toast('No 3D files in there.', true);
+      if (!e) return toast('No URDF, xacro or 3D file in there.', true);
       robots.emit('files');
       useFiles(e.meshLib, upload);
       if (e.upload) {
@@ -118,6 +125,17 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded, files 
     } catch (err) {
       toast(err.message, true);
     }
+  }
+
+  /** 3D files without a robot. A single one is shown right away, with the tools for it. */
+  async function openAlone(text, upload) {
+    const meshLib = new MeshLibrary();
+    useFiles(meshLib, upload);
+    keep(upload);
+    const e = await addRobot({ text, label: 'without a URDF', local: true, alone: true, upload }, { meshLib });
+    const [first, ...more] = upload.entries.filter((x) => isMesh(x.path));
+    if (!more.length && robots.active === e) files.onMesh(first.path);
+    toast(more.length ? `Opened ${more.length + 1} 3D files. Simplify them all in the Check tab, or click one in the file list.` : `Opened ${first.path.split('/').pop()}. Download gives you the 3D file back.`);
   }
 
   function useFiles(meshLib, { entries, packages }) {
@@ -173,11 +191,11 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded, files 
     },
   });
 
-  for (const id of ['fileInput', 'folderInput', 'meshInput']) {
+  for (const id of ['fileInput', 'folderInput', 'meshInput', 'aloneInput']) {
     $(id).addEventListener('change', (e) => {
       const upload = filesFromInput(e.target); // the list is copied before the input is emptied
       e.target.value = '';
-      openUpload(upload, { meshesOnly: id === 'meshInput' });
+      openUpload(upload, { meshesOnly: id === 'meshInput', alone: id === 'aloneInput' });
     });
   }
 
@@ -225,6 +243,7 @@ export function setupAddRobots({ robots, viewer, backend, toast, onAdded, files 
     'add-robot': () => openAddDialog(),
     'open-files': () => $('fileInput').click(),
     'open-folder': () => $('folderInput').click(),
+    'open-meshes': () => $('aloneInput').click(),
     'add-meshes': () => $('meshInput').click(),
   });
 

@@ -59,6 +59,9 @@
           <button role="menuitem" data-action="open-folder">
             <strong>Robot package folder…</strong><small>a ROS 1 or ROS 2 package, or a workspace</small>
           </button>
+          <button role="menuitem" data-action="open-meshes">
+            <strong>3D files on their own…</strong><small>to look at or simplify, without a URDF</small>
+          </button>
           <button role="menuitem" data-action="add-meshes">
             <strong>Add mesh files…</strong><small>for the robot in the editor</small>
           </button>
@@ -347,7 +350,7 @@
           <div class="drop-card">
             <div class="drop-dot"></div>
             <strong>Drop to open</strong>
-            <span>a URDF or xacro, meshes, or a ROS package as a folder or zip</span>
+            <span>a URDF or xacro, 3D files, or a ROS package as a folder or zip</span>
           </div>
         </div>
       </section>
@@ -675,6 +678,7 @@
 
     <input type="file" id="fileInput" multiple hidden />
     <input type="file" id="meshInput" multiple hidden accept=".stl,.dae,.obj,.mtl,.glb,.gltf,.ply,.3mf,.zip,.png,.jpg,.jpeg,.tga,.bmp" />
+    <input type="file" id="aloneInput" multiple hidden accept=".stl,.dae,.obj,.mtl,.glb,.gltf,.bin,.ply,.3mf,.zip,.png,.jpg,.jpeg,.tga,.bmp" />
     <input type="file" id="folderInput" webkitdirectory multiple hidden />
 
     <script type="module" src="/src/main.js"></script>

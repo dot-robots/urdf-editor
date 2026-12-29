@@ -7,6 +7,7 @@ import { describeCollisions } from '../app/tooltip.js';
 import { glideTo } from '../app/glide.js';
 import { actions } from '../app/menus.js';
 import { download, isXacro, packUpload } from '../app/files.js';
+import { downloading } from '../app/keep.js';
 import { STORE } from '../app/settings.js';
 import { HOSTED, tabStorage } from '../app/storage.js';
 import { setupPackageFiles } from '../app/package-files.js';
@@ -947,12 +948,17 @@ export function createModel(app) {
       if (inPackage(e)) {
         const path = [...e.meshLib.urdfPath.split('/').slice(0, -1), name].join('/');
         if (e.upload.entries.some((x) => x.path.toLowerCase() === path.toLowerCase())) return fail(`${name} is already in the package. Choose another name.`);
+        const done = downloading([e]);
         const pack = await packUpload(e.upload, new Map([[path, e.text]]), fileName(e));
         download(pack.name, pack.content);
+        done();
       } else if (onServer()) {
         await robots.saveAs(e, `${$('saveAsFolder').value.trim().replace(/\/+$/, '')}/${name}`);
         toast(`Saved ${e.path}`);
-      } else download(name, e.text);
+      } else {
+        download(name, e.text);
+        e.downloadedText = e.text;
+      }
       $('saveAsDialog').close();
     } catch (err) {
       fail(err.message);
@@ -967,10 +973,16 @@ export function createModel(app) {
     const { upload } = e;
     flushParse(); // the name may have just been typed
     textFile.flush();
+    if (e === editorOwner) e.text = editor.getText();
     const alone = `${fileName(e)}.urdf`;
     const withFiles = upload?.entries.some((x) => x.edited); // meshes that were added to it, and changed
-    if (!upload || (!e.meshLib.urdfPath && !withFiles)) return download(alone, textOf(e));
-    const edits = new Map(e.meshLib.urdfPath ? [] : [[alone, textOf(e)]]);
+    const onlyMeshes = e.alone && lines(textOf(e)) === lines(e.openedText); // the URDF was made here, and nobody asked for it
+    if (!upload || (!e.meshLib.urdfPath && !withFiles && !onlyMeshes)) {
+      e.downloadedText = e.text;
+      return download(alone, textOf(e));
+    }
+    const done = downloading(robots.entries.filter((x) => x.upload === upload));
+    const edits = new Map(e.meshLib.urdfPath || onlyMeshes ? [] : [[alone, textOf(e)]]);
     for (const x of robots.entries) {
       if (x.upload !== upload || !x.meshLib.urdfPath) continue;
       const path = x.meshLib.urdfPath;
@@ -982,6 +994,7 @@ export function createModel(app) {
     try {
       const { name, content } = await packUpload(upload, edits, fileName(e));
       download(name, content);
+      done();
     } catch (err) {
       toast(`Couldn't make the download: ${err.message}`, true);
     }
