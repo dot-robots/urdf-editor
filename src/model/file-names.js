@@ -3,6 +3,19 @@
 const TYPES = { mesh: /\.(stl|dae|obj|glb|gltf)$/i, texture: /\.(png|jpe?g|tga|bmp|gif|webp)$/i };
 
 const last = (name) => name.split('/').at(-1);
+/** The name at a place in a line of code: all that's between the quotes, or up to the next space. '' if it isn't like a file's. */
+export function nameAt(line, at) {
+  for (const { 0: found, index } of line.matchAll(/"[^"]*"|'[^']*'|[^\s"'<>=]+/g)) {
+    if (at < index || at > index + found.length) continue;
+    const name = found.replace(/^(["'])(.*)\1$/, '$2').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim();
+    if (/\.\w+$/.test(name)) return name;
+  }
+  return '';
+}
+
+/** Does a path have all the words of a search? */
+export const matches = (path, search) => search.toLowerCase().split(/\s+/).every((word) => path.toLowerCase().includes(word));
+
 const relative = (from, to) => {
   const [a, b] = [from.split('/').slice(0, -1), to.split('/')];
   while (a.length && a[0] === b[0]) (a.shift(), b.shift());

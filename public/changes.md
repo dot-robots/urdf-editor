@@ -13,6 +13,7 @@
 - Asks before a reload or closing the page would lose changes
 - List of the open robots, each with a button to close it
 - Meshes added later are listed with the robot's other files
+- Search in the list of files, and a click on a file's name in the code or the Edit tab marks it there
 - Text files can be edited, with colored code. CSV files can be shown as a table, and pictures open
 - A 3D file opens in the 3D view, with its origin, size, triangles and colors
 - Undo and redo for changes to 3D files

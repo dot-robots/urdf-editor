@@ -29,7 +29,7 @@ export const NAMES = {
   pages: ['viewer', 'editor'],
   'top bar': ['robot list', 'branch', 'open', 'settings', 'download'],
   settings: ['units', 'decimals', 'mouse controls', 'dark mode', 'perspective'],
-  panels: ['code', 'files', 'csv table', 'save'],
+  panels: ['code', 'files', 'file search', 'csv table', 'save'],
   tabs: ['joints', 'edit', 'tf tree', 'materials', 'check'],
   'joints tab': ['respect limits', 'resist safety limits', 'angle units', 'zero', 'random', 'set as home', 'filter'],
   'edit tab': ['handles', 'joint', 'safety controller', 'mimic', 'mass and inertia', 'visual shapes', 'collision shapes', 'lift onto the ground'],

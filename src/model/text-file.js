@@ -11,7 +11,7 @@ import { saveSettings, settings } from '../app/settings.js';
 import { isXacro } from '../app/files.js';
 import { asText, isImage } from '../app/package-files.js';
 import { bytes } from './debug.js';
-import { themeFor } from './editor.js';
+import { clickedName, themeFor } from './editor.js';
 import { languageOf } from './languages.js';
 
 const MOST_ROWS = 2000; // shortcut: the rest isn't in the table, draw only what's in view if longer ones come up
@@ -92,7 +92,7 @@ export function setupTextFile({ robots, files, toast, onShow }) {
       parent: $('fileHost'),
       state: EditorState.create({
         doc: text,
-        extensions: [basicSetup, keymap.of([indentWithTab]), indentUnit.of('  '), theme.of(themeFor(dark)), languageOf(path, text),
+        extensions: [basicSetup, keymap.of([indentWithTab]), indentUnit.of('  '), theme.of(themeFor(dark)), languageOf(path, text), clickedName((name) => robots.emit('find-file', name)),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged || writing) return;
             clearTimeout(timer);

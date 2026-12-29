@@ -29,6 +29,7 @@ settings:                   # off only takes the choice away
 panels:
   code: on                  # the URDF, on the editor page
   files: on                 # the list of files over the code
+  file search: on
   csv table: on
   save: on                  # Save and Save as
 

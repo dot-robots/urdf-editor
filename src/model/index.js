@@ -24,7 +24,7 @@ import { setupCollisions } from './collisions.js';
 import { setupLimits } from './limits.js';
 import { setupDebug } from './debug.js';
 import { createEditor } from './editor.js';
-import { fileNames } from './file-names.js';
+import { fileNames, nameAt } from './file-names.js';
 import { JointPanel, sliderRange } from './joints.js';
 import { setupGround } from './ground.js';
 import { homeEdits } from './home.js';
@@ -322,6 +322,7 @@ export function createModel(app) {
 
   const editor = createEditor($('editorHost'), {
     fileNames: namesFor,
+    onName: (name) => robots.emit('find-file', name),
     onProblem: (text) => toast(text, true),
     dark: document.documentElement.dataset.theme === 'dark',
     onChange(text) {
@@ -429,6 +430,7 @@ export function createModel(app) {
       if (settings.editorCollapsed) setCollapsed(false);
       flushParse();
       editor.revealAt(path, attr, part);
+      robots.emit('find-file', attr === 'filename' ? nameAt(`"${editor.attributes(path)?.filename ?? ''}"`, 1) : '');
     },
     onAttach: (link, parent) => {
       attach(link, parent);

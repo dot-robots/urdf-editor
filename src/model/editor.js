@@ -7,6 +7,7 @@ import { HighlightStyle, syntaxHighlighting, indentUnit, syntaxTree, ensureSynta
 import { lintGutter, setDiagnostics, openLintPanel } from '@codemirror/lint';
 import { tags as t } from '@lezer/highlight';
 import { redrawFields, settleUnits, unitFields } from './unit-fields.js';
+import { nameAt } from './file-names.js';
 
 // URDF schema for tag/attribute autocompletion.
 const originEl = { name: 'origin', attributes: ['xyz', 'rpy'] };
@@ -327,6 +328,13 @@ function attributeChange(state, el, name, value) {
 
 const sameTarget = (a, b) => (!a && !b) || (a && b && a.kind === b.kind && a.name === b.name && a.link === b.link && a.index === b.index);
 
+/** Clicking in the code calls onName with the file name there, or ''. */
+export const clickedName = (onName) => EditorView.domEventHandlers({ click(e, view) {
+  const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+  const line = pos !== null && view.state.doc.lineAt(pos);
+  onName(line ? nameAt(line.text, pos - line.from) : '');
+} });
+
 /** Suggests files in <mesh filename=""> and <texture filename="">. names(tag, typed) gives them, as they'd be written. */
 const suggestFiles = (names) => xmlLanguage.data.of({ async autocomplete(context) {
   const { state, pos } = context;
@@ -356,7 +364,7 @@ const suggestFiles = (names) => xmlLanguage.data.of({ async autocomplete(context
  * The URDF editor. One EditorView; each robot keeps its own EditorState (so undo history
  * survives switching between robots) created with `createState`.
  */
-export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, onProblem = () => {}, fileNames = () => [], dark = false }) {
+export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, onProblem = () => {}, onName = () => {}, fileNames = () => [], dark = false }) {
   let flashTimer = null;
   let cursorTimer = null;
   let silent = false; // swapping documents shouldn't count as an edit
@@ -393,6 +401,7 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
     focusField,
     partsField,
     unitFields,
+    clickedName(onName),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && !silent) onChange(u.state.doc.toString());
       if (silent) return;

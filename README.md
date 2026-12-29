@@ -115,6 +115,9 @@ undo brings it back. The panel then has the file size and the number of triangle
 **File names in the code:** in `<mesh filename="">` and `<texture filename="">` the robot's own files are suggested as you type, written the way
 the URDF does it (`package://…` or relative). `Ctrl+Space` shows all of them.
 
+**Finding a file:** type in **Search files** over the list: all words have to be in its path. Click a file's name in the code or in the **Edit** tab to
+mark it in the list, with its folders opened.
+
 **Other files:** click one in the list over the code. Pictures are shown there. Meshes you add later are listed there too. Text files can be edited, and a 3D file opens in the 3D view instead of the
 robot: the side panel then has its origin, size, triangles, colors and the parts that use it, and **‹ Robot** or Esc goes back (also from **Look at the 3D file** in the Edit tab). The common kinds in a ROS package have colored code
 (XML, YAML, Python, C++, CMake, JSON, shell, Markdown…). A CSV has a **Table** button. A URDF or xacro
