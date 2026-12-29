@@ -34,7 +34,9 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
     },
   });
 
-  const listPicks = (picks) => picks.map((p) => `<li>${NAMES[p.type](p, show)} <small>${esc(p.link || '')}</small></li>`).join('');
+  /** On one line: a long name loses its middle, as the ends are what tell parts apart. All of it is in the title. */
+  const partName = (name = '') => (name ? `<small class="part-name" title="${esc(name)}"><span>${esc(name.slice(0, -10))}</span><span>${esc(name.slice(-10))}</span></small>` : '');
+  const listPicks = (picks) => picks.map((p) => `<li>${NAMES[p.type](p, show)} ${partName(p.link)}</li>`).join('');
   const degrees = (angle) => (units.angle === 'deg' ? angleText(angle) : `${fixed(angle, decimalsOf('angle', 3))} rad`);
 
   function render() {
@@ -171,7 +173,7 @@ export function setupTools({ viewer, robots, settings, saveSettings, toast, onJo
   function renderAlign({ picks, replacing, world, options, constraints, moved }) {
     $('alignTitle').textContent = replacing !== null ? 'Click what to use instead' : [{ any: 'Click a face, edge, hole or point', face: 'Click a face', triangle: 'Click a triangle' }[settings.picks.align], 'Now what to line it up with', 'How?'][picks.length];
     const focused = $('alignPicks').contains(document.activeElement) && document.activeElement.dataset.replace;
-    $('alignPicks').innerHTML = picks.map((p, i) => `<li><button type="button" data-replace="${i}" aria-pressed="${i === replacing}" title="Pick something else instead of this">${NAMES[p.type](p, show)} <small>${esc(p.link || '')}</small></button><button type="button" data-unpick="${i}" aria-label="Unselect this" title="Unselect this">×</button></li>`).join('');
+    $('alignPicks').innerHTML = picks.map((p, i) => `<li><button type="button" data-replace="${i}" aria-pressed="${i === replacing}" title="Pick something else instead of this">${NAMES[p.type](p, show)} ${partName(p.link)}</button><button type="button" data-unpick="${i}" aria-label="Unselect this" title="Unselect this">×</button></li>`).join('');
     if (focused) $('alignPicks').querySelector(`[data-replace="${focused}"]`)?.focus();
     $('alignWorld').hidden = !world;
     if (picks.length < 2 || replacing !== null) $('alignNote').textContent = '';

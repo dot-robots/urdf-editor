@@ -316,9 +316,10 @@ select.in-part-color { box-shadow: inset 5px 0 var(--part); }
 .world-picks[hidden] { display: none; }
 .world-picks .btn { min-width: 40px; justify-content: center; text-align: center; }
 .align-picks { padding: 0; list-style: none; display: grid; gap: 4px; }
-.align-picks li { display: flex; gap: 2px; }
+.align-picks li { display: flex; gap: 2px; min-width: 0; }
+.measure-picks .part-name { display: flex; } .part-name span { white-space: pre; } .part-name span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .align-picks button { border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); font-size: 12px; min-width: 28px; padding: 5px 9px 3px; }
-.align-picks button:first-child { flex: 1; text-align: left; }
+.align-picks button:first-child { flex: 1; min-width: 0; text-align: left; }
 .align-picks button:last-child { border-color: transparent; background: none; }
 .align-picks button:hover { border-color: var(--ink-3); }
 .align-picks [aria-pressed='true'] { border-color: #2f6fd0; box-shadow: 0 0 0 1px #2f6fd0; background: color-mix(in srgb, #2f6fd0 14%, transparent); }
