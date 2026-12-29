@@ -34,6 +34,7 @@ const DEFAULTS = {
   editorWidth: 520,
   editorCollapsed: false,
   sideWidth: null, // px; null: the default for the screen
+  sideCollapsed: false, // the right panel is hidden
   editAll: false, // the Edit tab shows every part, not one
   activeRobot: null, // the id of the one being edited
   page: 'editor', // or 'viewer' (pages.js)

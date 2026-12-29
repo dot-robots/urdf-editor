@@ -133,7 +133,10 @@ robots.addEventListener('meshes', () => viewer.updateGround());
 const TAB_NAMES = { tree: 'tf tree' }; // in features.yaml
 const hasTab = (tab) => has(`tabs.${TAB_NAMES[tab] || tab}`);
 const TABS = { editor: ['joints', 'edit', 'tree', 'materials', 'check'].filter(hasTab), viewer: ['joints', 'tree', 'check'].filter(hasTab) };
-app.setTab = setTab;
+app.setTab = (tab) => { // something asked for it, so it has to be seen
+  setSideCollapsed(false);
+  setTab(tab);
+};
 function setTab(tab) {
   const tabs = TABS[isViewer() ? 'viewer' : 'editor'];
   if (!tabs.includes(tab)) [tab] = tabs;
@@ -190,6 +193,24 @@ $('phoneBar').addEventListener('click', (e) => {
 });
 
 robots.addEventListener('file', syncPhoneBar);
+
+// ---- hiding the right panel ---------------------------------------------------------------------------------
+function setSideCollapsed(c) {
+  settings.sideCollapsed = c;
+  $('layout').classList.toggle('side-collapsed', c);
+  $('sideToggle').setAttribute('aria-expanded', !c);
+  $('sideToggle').title = `${c ? 'Show' : 'Hide'} the right panel`;
+}
+$('sideToggle').addEventListener('click', () => {
+  setSideCollapsed(!settings.sideCollapsed);
+  saveSettings();
+});
+setSideCollapsed(settings.sideCollapsed);
+let had3dFile = false;
+robots.addEventListener('file', () => { // opening a 3D file shows its panel
+  if (robots.file && !had3dFile && settings.sideCollapsed) setSideCollapsed(false);
+  had3dFile = !!robots.file;
+});
 
 // ---- mouse controls ----------------------------------------------------------------------------------------
 $('navigation').innerHTML = Object.entries(NAVIGATION).map(([id, n]) => `<option value="${id}">${n.name}</option>`).join('');

@@ -115,6 +115,9 @@ undo brings it back. The panel then has the file size and the number of triangle
 **File names in the code:** in `<mesh filename="">` and `<texture filename="">` the robot's own files are suggested as you type, written the way
 the URDF does it (`package://…` or relative). `Ctrl+Space` shows all of them.
 
+**Hiding the panels:** the arrow at the top of the left panel hides it, and the one at the right end of the buttons over the 3D view hides the right panel.
+Opening a 3D file, or a tool that needs a tab, brings the right one back.
+
 **Finding a file:** type in **Search files** over the list: all words have to be in its path. Click a file's name in the code or in the **Edit** tab to
 mark it in the list, with its folders opened.
 

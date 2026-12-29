@@ -97,6 +97,12 @@ small { color: var(--ink-3); }
 .linkish { border: 0; background: none; padding: 0; color: var(--red); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 
 .side-panel { position: relative; }
+#sideToggle[aria-expanded='false'] svg { transform: scaleX(-1); }
+.layout:has(> .side-panel.no-features) #sideToggle { display: none; }
+@media (min-width: 821px) { /* a phone has sheets */
+  .layout.side-collapsed { --side-w: 0px !important; }
+  .layout.side-collapsed > .side-panel { display: none; }
+}
 .side-grip { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 5; cursor: col-resize; touch-action: none; }
 .side-grip::after { content: ''; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; }
 .side-grip:hover::after, .side-grip.dragging::after { background: var(--red); }
@@ -375,7 +381,7 @@ body.dragging-files .drop-overlay { display: flex; }
   .layout,
   .layout.editor-collapsed { display: block; position: relative; height: calc(100% - 60px - 58px); }
   .viewport { height: 100%; }
-  .splitter, .side-grip, .hud-hint, .expand-editor, .left-tabs, .side-panel > .tabs { display: none !important; }
+  .splitter, .side-grip, .hud-hint, .expand-editor, .left-tabs, #sideToggle, .side-panel > .tabs { display: none !important; }
   .left-panel.editor-pane,
   .layout.editor-collapsed .left-panel.editor-pane,
   .side-panel {

@@ -246,7 +246,7 @@
 .icon-btn[aria-pressed='true'] { background: var(--black); border-color: var(--black); color: var(--white); }
 .viewport { container-type: inline-size; }
 /* Six tools with their names need this much. */
-@container (max-width: 660px) { .hud-top-right .icon-btn > span { display: none; } }
+@container (max-width: 780px) { .hud-top-right .icon-btn > span { display: none; } }
 @container (max-width: 480px) { .hud-cards { width: 254px; } }
 @container (max-width: 340px) { .hud-top-right { left: 6px; flex-wrap: wrap; justify-content: flex-end; gap: 3px; } .hud-top-right .icon-btn { padding-inline: 9px; } }
 
