@@ -198,6 +198,16 @@ export function setupMaterials({ editor, robots, toast, onCombine, onEdit, onAdd
   return {
     render,
     open,
+    /** Those with a color, for the picker in the code. */
+    colors: () => [...groupMaterials(editor.materials()).values()].filter((m) => m.rgba)
+      .map((m) => ({ name: m.name, note: m.uses.length ? `${m.uses.length} shape${m.uses.length > 1 ? 's' : ''}` : 'Not used', rgba: m.rgba })),
+    /** Show the material at a place in the code in another color for now. null: in its own again. */
+    previewAt(pos, hex) {
+      if (!hex) return robots.rebuild(robots.active);
+      const all = [...groupMaterials(editor.materials()).values()];
+      const at = all.flatMap((m) => m.places).filter((p) => p.from <= pos).sort((a, b) => b.from - a.from)[0];
+      return at && preview(all.find((m) => m.places.includes(at)).uses, hex);
+    },
     keyAt: (link, index) => [...materials.values()].find((m) => m.uses.some((u) => u.link === link && u.index === index))?.key,
     lookOf(key) {
       const m = materials.get(key);

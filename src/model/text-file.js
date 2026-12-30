@@ -17,7 +17,7 @@ import { languageOf } from './languages.js';
 const MOST_ROWS = 2000; // shortcut: the rest isn't in the table, draw only what's in view if longer ones come up
 
 /** files: see app/package-files.js. onShow(): opened or closed */
-export function setupTextFile({ robots, files, toast, onShow }) {
+export function setupTextFile({ robots, files, toast, colors, onShow }) {
   const theme = new Compartment();
   let dark = false;
   let open = null; // { upload, path, eol }
@@ -92,7 +92,7 @@ export function setupTextFile({ robots, files, toast, onShow }) {
       parent: $('fileHost'),
       state: EditorState.create({
         doc: text,
-        extensions: [basicSetup, keymap.of([indentWithTab]), indentUnit.of('  '), theme.of(themeFor(dark)), languageOf(path, text), clickedName((name) => robots.emit('find-file', name)),
+        extensions: [basicSetup, keymap.of([indentWithTab]), indentUnit.of('  '), theme.of(themeFor(dark)), languageOf(path, text), clickedName((name) => robots.emit('find-file', name)), colors,
           EditorView.updateListener.of((u) => {
             if (!u.docChanged || writing) return;
             clearTimeout(timer);

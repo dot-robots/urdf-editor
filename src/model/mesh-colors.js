@@ -202,6 +202,8 @@ export function setupMeshColors({ robots, settings, toast, onEdit, onMesh, onPic
       return i >= 0 ? `${filename}#${i}` : null;
     },
     lookOf: (key) => find(key).color,
+    /** All of them, for the picker in the code. */
+    colors: () => groups.flatMap((g) => g.colors.filter((c) => c.hex && !c.picture).map((c) => ({ name: c.name, note: `In ${g.filename.split('/').pop()}`, rgba: fromHex(c.hex) }))),
     partsOf(key) {
       const { group, color } = find(key);
       return color ? partsWith(group, color) : [];

@@ -361,10 +361,11 @@ const suggestFiles = (names) => xmlLanguage.data.of({ async autocomplete(context
 } });
 
 /**
+ * colors: what colorFields gives, for the colors in the code.
  * The URDF editor. One EditorView; each robot keeps its own EditorState (so undo history
  * survives switching between robots) created with `createState`.
  */
-export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, onProblem = () => {}, onName = () => {}, fileNames = () => [], dark = false }) {
+export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, onProblem = () => {}, onName = () => {}, fileNames = () => [], colors = [], dark = false }) {
   let flashTimer = null;
   let cursorTimer = null;
   let silent = false; // swapping documents shouldn't count as an edit
@@ -402,6 +403,7 @@ export function createEditor(parent, { doc = '', onChange, onCursor = () => {}, 
     partsField,
     unitFields,
     clickedName(onName),
+    colors,
     EditorView.updateListener.of((u) => {
       if (u.docChanged && !silent) onChange(u.state.doc.toString());
       if (silent) return;

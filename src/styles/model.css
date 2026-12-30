@@ -365,6 +365,14 @@ select.in-part-color { box-shadow: inset 5px 0 var(--part); }
 .picker-swatches button { width: 24px; height: 24px; padding: 0; border: 1px solid rgba(128, 128, 128, 0.4); border-radius: 7px; cursor: pointer; }
 .picker-swatches button[aria-pressed='true'] { outline: 2px solid var(--red); outline-offset: 1px; }
 .color-picker :is(.picker-shade, .picker-swatches button):focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.cm-color { background: var(--color); border-radius: 4px; padding: 1px 3px; margin: 0 1px; box-shadow: 0 0 0 1px rgba(128, 128, 128, 0.45); } .cm-color, .cm-color * { color: var(--on) !important; }
+.cm-color-selected { outline: 2px solid var(--red); outline-offset: 1px; }
+.cm-tooltip.cm-color-button { display: flex; padding: 5px 7px; cursor: pointer; } .cm-tooltip.cm-color-button:hover { border-color: var(--red); color: var(--red); }
+.color-popup { position: fixed; inset: auto; margin: 0; width: 260px; max-height: calc(100vh - 16px); box-sizing: border-box; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); color: var(--ink); box-shadow: var(--shadow); font-size: 13px; outline: none; }
+.color-popup .filter { box-sizing: border-box; margin: 6px 0; }
+.color-materials { max-height: 190px; overflow: auto; } .color-materials p { margin: 6px 2px; color: var(--ink-3); }
+.color-materials button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 5px 6px 3px; border: 0; border-radius: 8px; background: none; color: var(--ink); text-align: left; } .color-materials button:is(:hover, [aria-pressed='true']) { background: var(--surface-2); } .color-materials button[aria-pressed='true'] { font-weight: 700; }
+.color-materials i { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1px solid rgba(128, 128, 128, 0.4); box-sizing: border-box; } .color-materials span { min-width: 0; overflow-wrap: anywhere; } .color-materials small { display: block; font-size: 11px; font-weight: 400; color: var(--ink-3); }
 .material-uses { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 10px; }
 .material-uses button { border: 1px solid var(--line); border-radius: 999px; background: none; padding: 4px 9px 2px; font-size: 12px; }
 .material-uses button:hover { border-color: var(--red); }

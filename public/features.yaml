@@ -32,6 +32,7 @@ panels:
   files: on                 # the list of files over the code
   file search: on
   csv table: on
+  color picker: on          # and the colors behind rgba="…" in the code
   save: on                  # Save and Save as
 
 tabs:

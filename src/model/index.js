@@ -23,6 +23,7 @@ import { SAMPLES } from '../samples/index.js';
 import { setupCollisions } from './collisions.js';
 import { setupLimits } from './limits.js';
 import { setupDebug } from './debug.js';
+import { colorFields } from './color-fields.js';
 import { createEditor } from './editor.js';
 import { fileNames, nameAt } from './file-names.js';
 import { JointPanel, sliderRange } from './joints.js';
@@ -320,8 +321,11 @@ export function createModel(app) {
     return fileNames(tag, typed, { ...from, used: typedNow });
   }
 
+  /** The colors in the code, with the materials there are to choose from. */
+  const colorsWith = (onPreview) => (has('panels.color picker') ? colorFields({ materials: () => [...materials.colors(), ...meshColors.colors()], onPreview }) : []);
   const editor = createEditor($('editorHost'), {
     fileNames: namesFor,
+    colors: colorsWith((pos, hex) => materials.previewAt(pos, hex)),
     onName: (name) => robots.emit('find-file', name),
     onProblem: (text) => toast(text, true),
     dark: document.documentElement.dataset.theme === 'dark',
@@ -352,7 +356,7 @@ export function createModel(app) {
 
   // ---- the other files it was opened with ----------------------------------------------------------------
   const files = setupPackageFiles({ robots, onChange: (upload, path) => textFile.changed(upload, path) });
-  const textFile = setupTextFile({ robots, files, toast, onShow: () => robots.emit('list') });
+  const textFile = setupTextFile({ robots, files, toast, colors: colorsWith(), onShow: () => robots.emit('list') });
   /** Another file than the code is changed, as a step to undo. */
   const editFile = (path, content) => editFiles([{ path, content }]);
   function editFiles(changes) {

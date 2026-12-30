@@ -42,6 +42,7 @@
 - Numbers can be typed with units and sums, such as 3ft or 2*0.15
 - Units shown behind the numbers in the code
 - File names are suggested in the code
+- Colors in the code are shown in their color, with a picker that also lists the materials
 - Edit all parts in one list
 - Pointing at a part in 3D marks it in the side panel. A click goes to it, there and in the code
 

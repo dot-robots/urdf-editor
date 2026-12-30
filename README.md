@@ -115,6 +115,9 @@ undo brings it back. The panel then has the file size and the number of triangle
 **File names in the code:** in `<mesh filename="">` and `<texture filename="">` the robot's own files are suggested as you type, written the way
 the URDF does it (`package://…` or relative). `Ctrl+Space` shows all of them.
 
+**Colors in the code:** each `rgba="…"` has its color behind it. Put the cursor in one and click the button over it for a picker. Under it are
+all materials with a color, of the URDF and the 3D files: search them and click one to copy its color. The opacity goes along with a URDF material's.
+
 **Dark mode** comes on by itself at sunset and goes off at sunrise, also while the page is open. Pick light at night and it stays light until sunrise.
 Pick dark by day and it stays dark. Sunset is worked out for the main city of the computer's time zone, so it can be up to an hour or so off where you are.
 `dark at sunset: off` in `features.yaml` stops it.
@@ -343,7 +346,7 @@ src/
     joints.js             joint sliders
     tree.js               the TF tree
     params.js             the Edit tab's form
-    materials.js, mesh-colors.js  the Materials tab: the URDF's colors, the 3D files'
+    materials.js, mesh-colors.js, color-fields.js  the Materials tab: the URDF's colors, the 3D files'
     languages.js          the colors of the code in other files
     text-file.js, mesh-file.js    another file as text, a 3D file in the 3D view
     masses.js, tools.js   the masses, and the measuring, aligning and section cards
