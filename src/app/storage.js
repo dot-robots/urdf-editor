@@ -4,7 +4,7 @@
 export const HOSTED = import.meta.env?.MODE === 'website';
 
 export const SETTINGS = 'dot-urdf-editor:settings';
-const KEPT = ['theme', SETTINGS]; // on the website
+const KEPT = ['theme', 'theme-light-until', 'theme-shown', SETTINGS]; // on the website
 const nothing = { getItem: () => null, setItem() {}, removeItem() {} };
 const preferences = {
   getItem: (key) => (KEPT.includes(key) ? localStorage.getItem(key) : null),

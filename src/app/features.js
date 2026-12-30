@@ -28,7 +28,7 @@ const FORCED = [
 export const NAMES = {
   pages: ['viewer', 'editor'],
   'top bar': ['robot list', 'branch', 'open', 'settings', 'download'],
-  settings: ['units', 'decimals', 'mouse controls', 'dark mode', 'perspective'],
+  settings: ['units', 'decimals', 'mouse controls', 'dark mode', 'dark at sunset', 'perspective'],
   panels: ['code', 'files', 'file search', 'csv table', 'save'],
   tabs: ['joints', 'edit', 'tf tree', 'materials', 'check'],
   'joints tab': ['respect limits', 'resist safety limits', 'angle units', 'zero', 'random', 'set as home', 'filter'],

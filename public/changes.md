@@ -6,6 +6,7 @@
 - Units: choose what lengths, angles, masses and more are shown in, and how many decimals
 - Branch button, to try other versions of this page, and this list of what's different
 - features.yaml turns any page, tab, tool or switch off
+- Dark mode switches on by itself at sunset
 - The right panel can be hidden, like the left one
 - Shortcuts button (H) with all keys and mouse actions
 

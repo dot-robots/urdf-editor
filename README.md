@@ -115,6 +115,10 @@ undo brings it back. The panel then has the file size and the number of triangle
 **File names in the code:** in `<mesh filename="">` and `<texture filename="">` the robot's own files are suggested as you type, written the way
 the URDF does it (`package://…` or relative). `Ctrl+Space` shows all of them.
 
+**Dark mode** comes on by itself at sunset and goes off at sunrise, also while the page is open. Pick light at night and it stays light until sunrise.
+Pick dark by day and it stays dark. Sunset is worked out for the main city of the computer's time zone, so it can be up to an hour or so off where you are.
+`dark at sunset: off` in `features.yaml` stops it.
+
 **Hiding the panels:** the arrow at the top of the left panel hides it, and the one at the right end of the buttons over the 3D view hides the right panel.
 Opening a 3D file, or a tool that needs a tab, brings the right one back.
 
@@ -332,7 +336,7 @@ src/
     mesh-faces.js, mesh-faces-worker.js   a 3D file without some of its triangles, or with fewer that look the same
     ../model/simplify.js, hidden-faces.js, optimize.js   the panels for that: one file, or all of the robot's
     mesh-simplify.js, mesh-work.js   choosing those (with meshoptimizer), starting the worker
-    menus.js, theme.js, view-settings.js, toast.js, tooltip.js, dom.js
+    menus.js, theme.js, sun.js, time-zones.js, view-settings.js, toast.js, tooltip.js, dom.js
   model/
     index.js              the editor, its status and footer, the joints tab, saving
     editor.js             CodeMirror setup: URDF completion, linting, cursor → part

@@ -24,6 +24,7 @@ settings:                   # off only takes the choice away
   decimals: on
   mouse controls: on
   dark mode: on
+  dark at sunset: on        # from sunset to sunrise, by the computer's time zone
   perspective: on
 
 panels:
